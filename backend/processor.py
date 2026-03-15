@@ -1,12 +1,12 @@
 ﻿import cv2
 import numpy as np
-from ultralytics import YOLO
 import os
 
 
 class DSPProcessor:
     def __init__(self, model_path):
-        """Khởi tạo model YOLO."""
+        """Khởi tạo model YOLO (lazy import để tiết kiệm RAM khi startup)."""
+        from ultralytics import YOLO
         self.model = YOLO(model_path)
         # Tự động lấy class names từ model (không hardcode)
         self.classes = list(self.model.names.values())

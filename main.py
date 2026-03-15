@@ -34,7 +34,16 @@ app.add_middleware(
 )
 
 MODEL_PATH = os.path.join(BASE_DIR, "models", "best.pt")
-processor = DSPProcessor(MODEL_PATH)
+_processor = None
+
+def get_processor():
+    """Lazy load YOLO model - chỉ load khi cần, tránh timeout khi startup."""
+    global _processor
+    if _processor is None:
+        print("[LazyLoad] Loading YOLO model...")
+        _processor = DSPProcessor(MODEL_PATH)
+        print("[LazyLoad] YOLO model loaded OK.")
+    return _processor
 
 UPLOAD_DIR = os.path.join(BACKEND_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -326,7 +335,7 @@ async def grade_submission(
         raise HTTPException(status_code=400, detail="Cần chọn lớp hoặc upload ảnh chuẩn")
 
     try:
-        result = processor.compare_and_grade(student_path, ref_path)
+        result = get_processor().compare_and_grade(student_path, ref_path)
         result['student_image_url'] = f"{BASE_URL}/uploads/{student_filename}"
         result['reference_image_url'] = f"{BASE_URL}/uploads/{ref_filename}"
 
@@ -388,7 +397,7 @@ async def grade_batch(
             with open(student_path, "wb") as buffer:
                 shutil.copyfileobj(sf.file, buffer)
 
-            result = processor.compare_and_grade(student_path, ref_path)
+            result = get_processor().compare_and_grade(student_path, ref_path)
             result['student_image_url'] = f"{BASE_URL}/uploads/{student_filename}"
             result['reference_image_url'] = f"{BASE_URL}/uploads/{ref_filename}"
             result['original_filename'] = sf.filename
@@ -463,7 +472,7 @@ async def regrade_submissions(data: dict, authorization: Optional[str] = Header(
             if not student_path or not ref_path:
                 results.append({'id': sid, 'status': 'missing_paths'})
                 continue
-            result = processor.compare_and_grade(student_path, ref_path)
+            result = get_processor().compare_and_grade(student_path, ref_path)
             firebase_service.update_result(sid, {
                 'score': result['grading']['score'],
                 'similarity': result['grading']['similarity'],
