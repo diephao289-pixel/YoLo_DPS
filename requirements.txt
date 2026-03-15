@@ -4,10 +4,8 @@ gunicorn
 ultralytics
 opencv-python-headless
 numpy
-scipy
 python-multipart
 pydantic
 firebase-admin
 python-dotenv
-easyocr
 fpdf2

@@ -2,18 +2,15 @@
 import numpy as np
 from ultralytics import YOLO
 import os
-import easyocr
 
 
 class DSPProcessor:
     def __init__(self, model_path):
-        """Khởi tạo model YOLO và OCR reader."""
+        """Khởi tạo model YOLO."""
         self.model = YOLO(model_path)
         # Tự động lấy class names từ model (không hardcode)
         self.classes = list(self.model.names.values())
         print(f"[DSPProcessor] Model classes: {self.classes}")
-        # Khởi tạo EasyOCR (giữ cho các tính năng tương lai)
-        self.reader = easyocr.Reader(['en'], gpu=False)
 
     # ─────────────────────────────────────────────────────────────────────────
     # CORE: Phân tích và Chấm điểm chính
