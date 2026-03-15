@@ -1,0 +1,641 @@
+﻿<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DSP AutoGrader | Cổng Sinh viên</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+        .file-card { position: relative; border-radius: 16px; overflow: hidden; aspect-ratio: 1; background: rgba(15,23,42,0.6); border: 2px solid rgba(255,255,255,0.05); transition: all 0.3s; }
+        .file-card:hover { border-color: rgba(56,189,248,0.3); }
+        .file-card img { width: 100%; height: 100%; object-fit: cover; }
+        .file-card .remove-btn { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; background: rgba(239,68,68,0.8); color: white; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; opacity: 0; transition: opacity 0.2s; }
+        .file-card:hover .remove-btn { opacity: 1; }
+        .file-card .file-idx { position: absolute; bottom: 4px; left: 4px; background: rgba(0,0,0,0.7); color: #38bdf8; font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 8px; }
+        .result-card { border-radius: 16px; overflow: hidden; border: 1px solid rgba(255,255,255,0.05); background: rgba(15,23,42,0.4); transition: all 0.3s; }
+        .result-card:hover { border-color: rgba(56,189,248,0.2); transform: translateY(-2px); }
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(8px); z-index: 50; display: flex; align-items: center; justify-content: center; }
+        .modal-content { background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 32px; max-width: 500px; width: 90%; max-height: 90vh; overflow-y: auto; }
+        .progress-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.05); overflow: hidden; }
+        .progress-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width 0.5s; }
+        .drop-active { border-color: rgba(56,189,248,0.6) !important; background: rgba(56,189,248,0.05) !important; }
+    </style>
+</head>
+<body class="bg-[#0F172A] text-slate-200">
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback } = React;
+        const API = window.location.origin;
+        const getToken = () => localStorage.getItem('dsp_token');
+        const authHeaders = () => ({ 'Authorization': `Bearer ${getToken()}` });
+
+        /* ── Score Ring ──────────────────────────────────────────── */
+        function ScoreRing({ score, max = 100, size = 120 }) {
+            const pct = Math.min(score / max, 1); const r = size * 0.38; const circ = 2 * Math.PI * r; const dash = circ * pct;
+            const color = score >= 75 ? '#34d399' : score >= 50 ? '#facc15' : '#f87171';
+            const label = score >= 75 ? 'Xuất sắc' : score >= 50 ? 'Đạt' : 'Cần cải thiện';
+            return (
+                <div className="flex flex-col items-center">
+                    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+                        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="10" />
+                        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth="10"
+                            strokeDasharray={`${dash} ${circ}`} strokeLinecap="round" transform={`rotate(-90 ${size/2} ${size/2})`}
+                            style={{ transition: 'stroke-dasharray 1s ease' }} />
+                        <text x={size/2} y={size/2 - 4} textAnchor="middle" fill={color} fontSize="22" fontWeight="900">{score}</text>
+                        <text x={size/2} y={size/2 + 14} textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="700">/ {max}</text>
+                    </svg>
+                    <p className="text-[10px] font-black uppercase tracking-widest mt-1" style={{ color }}>{label}</p>
+                </div>
+            );
+        }
+
+        function BreakdownBar({ label, value, max, color }) {
+            const pct = max > 0 ? Math.min((value / max) * 100, 100) : 0;
+            return (
+                <div>
+                    <div className="flex justify-between text-xs mb-1">
+                        <span className="text-slate-400 font-semibold">{label}</span>
+                        <span className="font-black" style={{ color }}>{value}<span className="text-slate-600">/{max}</span></span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <div className="h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, background: color }}></div>
+                    </div>
+                </div>
+            );
+        }
+
+        /* ── Profile Edit Modal ──────────────────────────────────── */
+        function ProfileModal({ user, classes, onClose, onSaved }) {
+            const [form, setForm] = useState({
+                name: user.name || '',
+                email: user.email || '',
+                class_name: user.class_name || '',
+            });
+            const [saving, setSaving] = useState(false);
+            const [msg, setMsg] = useState(null);
+
+            const handleSave = async () => {
+                if (!form.name.trim()) { setMsg({ type: 'err', text: 'Họ tên không được để trống' }); return; }
+                setSaving(true); setMsg(null);
+                try {
+                    const res = await fetch(`${API}/auth/update-profile`, {
+                        method: 'POST',
+                        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+                        body: JSON.stringify(form)
+                    });
+                    if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Lỗi'); }
+                    setMsg({ type: 'ok', text: 'Cập nhật thành công!' });
+                    onSaved && onSaved(form);
+                } catch (err) {
+                    setMsg({ type: 'err', text: err.message });
+                } finally { setSaving(false); }
+            };
+
+            return (
+                <div className="modal-overlay" onClick={onClose}>
+                    <div className="modal-content" onClick={e => e.stopPropagation()}>
+                        <div className="flex justify-between items-center mb-6">
+                            <h2 className="text-lg font-black text-sky-300">✏️ Chỉnh sửa thông tin cá nhân</h2>
+                            <button onClick={onClose} className="text-slate-500 hover:text-white text-xl">✕</button>
+                        </div>
+
+                        <div className="space-y-4">
+                            <div>
+                                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">MSSV</label>
+                                <input value={user.mssv} disabled className="w-full px-4 py-3 bg-slate-800/50 border border-white/5 rounded-xl text-slate-500 cursor-not-allowed" />
+                                <p className="text-[10px] text-slate-600 mt-1">Không thể thay đổi MSSV</p>
+                            </div>
+                            <div>
+                                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Họ và tên <span className="text-rose-400">*</span></label>
+                                <input value={form.name} onChange={e => setForm({...form, name: e.target.value})}
+                                    className="w-full px-4 py-3 bg-slate-800 border border-white/10 rounded-xl focus:border-sky-500 focus:outline-none transition-colors" placeholder="Nhập họ tên" />
+                            </div>
+                            <div>
+                                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Email</label>
+                                <input value={form.email} onChange={e => setForm({...form, email: e.target.value})} type="email"
+                                    className="w-full px-4 py-3 bg-slate-800 border border-white/10 rounded-xl focus:border-sky-500 focus:outline-none transition-colors" placeholder="Email sinh viên" />
+                            </div>
+                            <div>
+                                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Lớp</label>
+                                <select value={form.class_name} onChange={e => setForm({...form, class_name: e.target.value})}
+                                    className="w-full px-4 py-3 bg-slate-800 border border-white/10 rounded-xl focus:border-sky-500 focus:outline-none transition-colors">
+                                    <option value="">-- Chọn lớp --</option>
+                                    {classes.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                                </select>
+                            </div>
+                        </div>
+
+                        {msg && (
+                            <div className={`mt-4 p-3 rounded-xl text-sm font-semibold ${msg.type === 'ok' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'}`}>
+                                {msg.type === 'ok' ? '✅' : '❌'} {msg.text}
+                            </div>
+                        )}
+
+                        <div className="flex gap-3 mt-6">
+                            <button onClick={onClose} className="flex-1 px-4 py-3 bg-slate-800 border border-white/5 rounded-xl font-bold text-slate-400 hover:bg-slate-700 transition-colors">
+                                Hủy
+                            </button>
+                            <button onClick={handleSave} disabled={saving || !form.name.trim()}
+                                className="flex-1 px-4 py-3 bg-gradient-to-r from-sky-500 to-indigo-500 rounded-xl font-bold text-white disabled:opacity-40 hover:shadow-lg hover:shadow-sky-500/20 transition-all">
+                                {saving ? '⏳ Đang lưu...' : '💾 Lưu thay đổi'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        /* ── Result Detail Modal ─────────────────────────────────── */
+        function ResultDetailModal({ result, onClose }) {
+            const g = result?.data?.grading;
+            const bd = g?.breakdown || {};
+            if (!g) return null;
+            return (
+                <div className="modal-overlay" onClick={onClose}>
+                    <div className="modal-content" style={{ maxWidth: '700px' }} onClick={e => e.stopPropagation()}>
+                        <div className="flex justify-between items-center mb-6">
+                            <div>
+                                <h2 className="text-lg font-black text-sky-300">📊 Chi tiết kết quả</h2>
+                                <p className="text-xs text-slate-500 mt-1">{result.filename}</p>
+                            </div>
+                            <button onClick={onClose} className="text-slate-500 hover:text-white text-xl">✕</button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-6 items-center mb-6">
+                            <div className="flex justify-center"><ScoreRing score={g.score} max={g.max_score || 100} size={140} /></div>
+                            <div className="space-y-4">
+                                <BreakdownBar label="Loại biểu đồ (YOLO)" value={bd.chart_type || 0} max={50} color="#38bdf8" />
+                                <BreakdownBar label="Nội dung (Histogram)" value={bd.content || 0} max={50} color="#818cf8" />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4 mb-6">
+                            <div>
+                                <p className="text-xs text-sky-400 font-bold uppercase tracking-wider mb-2">Bài của bạn</p>
+                                <img src={result.data.student_image_url} alt="Student" className="w-full rounded-xl border border-sky-500/20 object-contain bg-slate-900/60" style={{ maxHeight: '180px' }} />
+                            </div>
+                            <div>
+                                <p className="text-xs text-indigo-400 font-bold uppercase tracking-wider mb-2">Ảnh chuẩn</p>
+                                <img src={result.data.reference_image_url} alt="Reference" className="w-full rounded-xl border border-indigo-500/20 object-contain bg-slate-900/60" style={{ maxHeight: '180px' }} />
+                            </div>
+                        </div>
+
+                        <div className="p-4 bg-indigo-500/10 border border-indigo-500/20 rounded-xl">
+                            <h4 className="text-xs font-black text-indigo-400 uppercase tracking-widest mb-2">Nhận xét AI</h4>
+                            <p className="text-slate-300 text-sm leading-relaxed">{g.feedback}</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        /* ── Main App ─────────────────────────────────────────────── */
+        function App() {
+            const [user, setUser]               = useState(null);
+            const [authLoading, setAuthLoading]  = useState(true);
+            const [classes, setClasses]          = useState([]);
+            const [selectedClass, setSelectedClass] = useState(null);
+
+            // Multi-file upload
+            const [files, setFiles]               = useState([]);
+            const [loading, setLoading]           = useState(false);
+            const [batchResults, setBatchResults] = useState(null);
+            const [progress, setProgress]         = useState(0);
+            const [error, setError]               = useState(null);
+            const [dragOver, setDragOver]         = useState(false);
+
+            const [history, setHistory]           = useState([]);
+            const [showProfile, setShowProfile]   = useState(false);
+            const [showEditProfile, setShowEditProfile] = useState(false);
+            const [showResultDetail, setShowResultDetail] = useState(null);
+
+            const fileInputRef = useRef(null);
+            const dropRef = useRef(null);
+
+            // Auth check
+            useEffect(() => {
+                const token = getToken();
+                if (!token) { window.location.href = '/login'; return; }
+                fetch(`${API}/auth/me`, { headers: authHeaders() })
+                    .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+                    .then(u => { setUser(u); setAuthLoading(false); })
+                    .catch(() => { localStorage.clear(); window.location.href = '/login'; });
+            }, []);
+
+            // Load classes & history
+            useEffect(() => {
+                if (!user) return;
+                fetch(`${API}/classes`).then(r => r.json()).then(setClasses).catch(() => {});
+                fetch(`${API}/student/submissions`, { headers: authHeaders() })
+                    .then(r => r.json()).then(setHistory).catch(() => {});
+            }, [user]);
+
+            const handleLogout = () => {
+                fetch(`${API}/auth/logout`, { method: 'POST', headers: authHeaders() });
+                localStorage.clear();
+                window.location.href = '/login';
+            };
+
+            const addFiles = (newFileList) => {
+                const selected = Array.from(newFileList).filter(f => f.type.startsWith('image/'));
+                if (selected.length === 0) return;
+                const newFiles = selected.map(f => ({ file: f, preview: URL.createObjectURL(f) }));
+                setFiles(prev => [...prev, ...newFiles]);
+                setBatchResults(null); setError(null);
+            };
+
+            const handleFilesSelect = (e) => {
+                addFiles(e.target.files);
+                e.target.value = '';
+            };
+
+            const handleDrop = (e) => {
+                e.preventDefault(); setDragOver(false);
+                if (e.dataTransfer.files) addFiles(e.dataTransfer.files);
+            };
+
+            const removeFile = (idx) => {
+                setFiles(prev => {
+                    const updated = [...prev];
+                    URL.revokeObjectURL(updated[idx].preview);
+                    updated.splice(idx, 1);
+                    return updated;
+                });
+            };
+
+            const clearAllFiles = () => {
+                files.forEach(f => URL.revokeObjectURL(f.preview));
+                setFiles([]);
+                setBatchResults(null);
+                setError(null);
+            };
+
+            const canGrade = files.length > 0 && selectedClass?.reference_image_url && !loading;
+
+            const handleBatchGrade = async () => {
+                if (!canGrade) return;
+                setLoading(true); setBatchResults(null); setError(null); setProgress(10);
+
+                const fd = new FormData();
+                files.forEach(f => fd.append('student_files', f.file));
+                fd.append('class_id', selectedClass.id);
+
+                try {
+                    setProgress(30);
+                    const res = await fetch(`${API}/grade-batch`, {
+                        method: 'POST', body: fd,
+                        headers: { 'Authorization': `Bearer ${getToken()}` }
+                    });
+                    setProgress(80);
+                    if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Lỗi server'); }
+                    const data = await res.json();
+                    setBatchResults(data);
+                    setProgress(100);
+                    // Reload history
+                    fetch(`${API}/student/submissions`, { headers: authHeaders() })
+                        .then(r => r.json()).then(setHistory).catch(() => {});
+                } catch (err) { setError(err.message); }
+                finally { setLoading(false); setTimeout(() => setProgress(0), 1500); }
+            };
+
+            const handleProfileSaved = (formData) => {
+                setUser(prev => ({ ...prev, ...formData }));
+                setTimeout(() => {
+                    fetch(`${API}/auth/me`, { headers: authHeaders() })
+                        .then(r => r.json()).then(setUser).catch(() => {});
+                }, 500);
+            };
+
+            if (authLoading) return <div className="min-h-screen flex items-center justify-center"><p className="text-slate-500 text-lg">⏳ Đang tải...</p></div>;
+
+            const okResults = batchResults?.results?.filter(r => r.status === 'ok') || [];
+            const avgScore = okResults.length > 0
+                ? Math.round(okResults.reduce((s, r) => s + (r.data?.grading?.score || 0), 0) / okResults.length)
+                : 0;
+
+            return (
+                <div className="min-h-screen p-6 md:p-10 max-w-7xl mx-auto">
+                    {/* Header */}
+                    <header className="mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center shadow-lg shadow-sky-500/20">
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                                </svg>
+                            </div>
+                            <div>
+                                <h1 className="text-2xl font-black gradient-text">DSP AutoGrader</h1>
+                                <p className="text-slate-500 text-xs">Cổng Sinh viên</p>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                            <button onClick={() => setShowProfile(!showProfile)}
+                                className="flex items-center gap-2 px-4 py-2 bg-slate-800 border border-white/5 rounded-xl hover:bg-slate-700 transition-all">
+                                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center text-white text-xs font-black">
+                                    {(user.name || '?')[0].toUpperCase()}
+                                </div>
+                                <div className="text-left">
+                                    <p className="text-sm font-bold text-slate-200 leading-tight">{user.name}</p>
+                                    <p className="text-[10px] text-slate-500">{user.mssv}{user.class_name ? ` · ${user.class_name}` : ''}</p>
+                                </div>
+                            </button>
+                            <button onClick={handleLogout} className="p-2 bg-slate-800 border border-white/5 rounded-xl hover:bg-rose-500/20 hover:text-rose-400 transition-all text-slate-500" title="Đăng xuất">
+                                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
+                            </button>
+                        </div>
+                    </header>
+
+                    {/* Profile Info Card */}
+                    {showProfile && (
+                        <div className="glass card border border-white/5 mb-6 p-6 animate-fade-in">
+                            <div className="flex justify-between items-center mb-4">
+                                <h3 className="text-sm font-black uppercase tracking-widest text-slate-500">👤 Trang cá nhân</h3>
+                                <button onClick={() => setShowEditProfile(true)}
+                                    className="px-4 py-2 bg-sky-500/10 border border-sky-500/20 rounded-xl text-sky-400 text-xs font-bold hover:bg-sky-500/20 transition-colors flex items-center gap-2">
+                                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                                    Chỉnh sửa
+                                </button>
+                            </div>
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                                <div><p className="text-[10px] text-slate-500 uppercase font-bold">MSSV</p><p className="font-bold text-sky-400">{user.mssv}</p></div>
+                                <div><p className="text-[10px] text-slate-500 uppercase font-bold">Họ tên</p><p className="font-bold">{user.name}</p></div>
+                                <div><p className="text-[10px] text-slate-500 uppercase font-bold">Email</p><p className="font-bold text-indigo-400">{user.email || '—'}</p></div>
+                                <div><p className="text-[10px] text-slate-500 uppercase font-bold">Lớp</p><p className="font-bold text-emerald-400">{user.class_name || '—'}</p></div>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                        {/* Sidebar */}
+                        <aside className="lg:col-span-3 space-y-6">
+                            {/* Chọn lớp */}
+                            <div className="glass card">
+                                <h2 className="text-sm font-bold mb-3 flex items-center gap-2 text-slate-300 uppercase tracking-wider">
+                                    <svg className="h-4 w-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+                                    Chọn lớp học
+                                </h2>
+                                {classes.length === 0
+                                    ? <p className="text-slate-600 text-xs italic py-4 text-center">Chưa có lớp nào</p>
+                                    : <div className="space-y-2">
+                                        {classes.map(c => (
+                                            <button key={c.id} onClick={() => { setSelectedClass(c); clearAllFiles(); }}
+                                                className={`w-full text-left p-3 rounded-xl border transition-all ${selectedClass?.id === c.id ? 'bg-sky-500/10 border-sky-500/30 text-sky-300' : 'bg-slate-800/40 border-white/5 text-slate-400 hover:bg-slate-800'}`}>
+                                                <p className="font-bold text-sm">{c.name}</p>
+                                                <p className="text-[10px] text-slate-500">{c.description || 'Lớp học'}</p>
+                                                {c.reference_image_url && <p className="text-[10px] text-emerald-400 mt-1">✅ Có ảnh chuẩn</p>}
+                                            </button>
+                                        ))}
+                                    </div>
+                                }
+                            </div>
+
+                            {/* Lịch sử */}
+                            <div className="glass card">
+                                <h2 className="text-sm font-bold mb-3 flex items-center gap-2 text-slate-300 uppercase tracking-wider">
+                                    <svg className="h-4 w-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                    Lịch sử chấm
+                                </h2>
+                                {history.length === 0
+                                    ? <p className="text-slate-600 text-xs italic py-4 text-center">Chưa có dữ liệu</p>
+                                    : <div className="space-y-2 max-h-64 overflow-y-auto">
+                                        {history.slice(0, 20).map(h => (
+                                            <div key={h.id} className="p-3 rounded-xl bg-slate-800/40 border border-white/5 flex justify-between items-center">
+                                                <div>
+                                                    <p className="font-semibold text-slate-200 text-xs">{h.class_name || 'N/A'}</p>
+                                                    <p className="text-[10px] text-slate-500">{h.timestamp ? new Date(h.timestamp).toLocaleString('vi-VN') : '—'}</p>
+                                                </div>
+                                                <span className={`text-lg font-black ${(h.score||0) >= 75 ? 'text-emerald-400' : (h.score||0) >= 50 ? 'text-yellow-400' : 'text-rose-400'}`}>{h.score || 0}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                }
+                            </div>
+                        </aside>
+
+                        {/* Main Content */}
+                        <main className="lg:col-span-9 space-y-6">
+                            {!selectedClass ? (
+                                <div className="glass card text-center py-16">
+                                    <svg className="h-16 w-16 text-slate-700 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+                                    <h2 className="text-xl font-black mb-2">Chọn lớp học</h2>
+                                    <p className="text-slate-500 text-sm">Chọn một lớp ở sidebar bên trái để bắt đầu chấm điểm</p>
+                                </div>
+                            ) : (
+                                <>
+                                    {/* Thông tin lớp + ảnh chuẩn */}
+                                    <div className="glass card">
+                                        <div className="flex items-center justify-between mb-4">
+                                            <div>
+                                                <h2 className="text-lg font-black text-sky-300">{selectedClass.name}</h2>
+                                                <p className="text-xs text-slate-500">{selectedClass.description || 'Lớp học'}</p>
+                                            </div>
+                                            <span className="px-3 py-1 rounded-full text-[10px] bg-sky-500/10 text-sky-400 font-bold uppercase tracking-wider">Đang chọn</span>
+                                        </div>
+                                        {selectedClass.reference_image_url ? (
+                                            <div>
+                                                <p className="text-xs font-black uppercase tracking-widest text-slate-500 mb-3">Ảnh chuẩn của thầy</p>
+                                                <img src={selectedClass.reference_image_url} alt="Reference"
+                                                    className="max-h-48 rounded-2xl border border-indigo-500/20 object-contain bg-slate-950" />
+                                            </div>
+                                        ) : (
+                                            <p className="text-sm text-amber-400">⚠️ Lớp này chưa có ảnh chuẩn. Liên hệ giảng viên.</p>
+                                        )}
+                                    </div>
+
+                                    {/* Multi-file Upload Area */}
+                                    {selectedClass.reference_image_url && (
+                                        <div className="glass card">
+                                            <div className="flex justify-between items-center mb-4">
+                                                <h2 className="text-sm font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                                                    <span className="w-6 h-6 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center font-black text-xs">1</span>
+                                                    Tải ảnh bài thi
+                                                    {files.length > 0 && <span className="ml-2 px-2 py-0.5 bg-sky-500/20 text-sky-400 rounded-full text-[10px] font-black">{files.length} ảnh</span>}
+                                                </h2>
+                                                {files.length > 0 && (
+                                                    <button onClick={clearAllFiles} className="text-xs text-rose-400 hover:text-rose-300 font-bold flex items-center gap-1">
+                                                        <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                        Xóa tất cả
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            <input ref={fileInputRef} type="file" className="hidden" accept="image/*" multiple onChange={handleFilesSelect} />
+
+                                            {files.length === 0 ? (
+                                                <div ref={dropRef}
+                                                    className={`border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all ${dragOver ? 'drop-active' : 'border-sky-500/30 hover:border-sky-400'}`}
+                                                    onClick={() => fileInputRef.current?.click()}
+                                                    onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                                                    onDragLeave={() => setDragOver(false)}
+                                                    onDrop={handleDrop}>
+                                                    <div className="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center bg-sky-500/10">
+                                                        <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                                        </svg>
+                                                    </div>
+                                                    <p className="font-bold text-sky-300 mb-1">Chọn ảnh bài thi</p>
+                                                    <p className="text-slate-500 text-xs">Hỗ trợ chọn <span className="text-sky-400 font-bold">nhiều ảnh</span> cùng lúc để chấm hàng loạt</p>
+                                                    <p className="text-slate-600 text-[10px] mt-2 uppercase tracking-widest">Nhấn để chọn hoặc kéo thả ảnh vào đây</p>
+                                                </div>
+                                            ) : (
+                                                <div>
+                                                    <div className="file-grid"
+                                                        onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+                                                        onDragLeave={() => setDragOver(false)}
+                                                        onDrop={handleDrop}>
+                                                        {files.map((f, idx) => (
+                                                            <div key={idx} className="file-card">
+                                                                <img src={f.preview} alt={f.file.name} />
+                                                                <button className="remove-btn" onClick={() => removeFile(idx)}>✕</button>
+                                                                <span className="file-idx">#{idx + 1}</span>
+                                                            </div>
+                                                        ))}
+                                                        {/* Add more button */}
+                                                        <div className="file-card flex items-center justify-center cursor-pointer hover:border-sky-500/40"
+                                                            onClick={() => fileInputRef.current?.click()}>
+                                                            <div className="text-center">
+                                                                <svg className="h-8 w-8 text-slate-600 mx-auto mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v16m8-8H4" /></svg>
+                                                                <p className="text-slate-600 text-[10px] font-bold">Thêm ảnh</p>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {/* Nút chấm tất cả */}
+                                    {files.length > 0 && selectedClass.reference_image_url && (
+                                        <div className="glass card">
+                                            <div className="flex flex-col sm:flex-row items-center gap-4">
+                                                <div className="flex items-center gap-2 text-xs text-slate-400 flex-1 flex-wrap">
+                                                    <span className="text-emerald-400 font-bold">✓</span>
+                                                    <span className="text-sky-300 font-bold">{files.length} ảnh</span>
+                                                    <span className="text-slate-600">sẽ được so sánh với ảnh chuẩn lớp</span>
+                                                    <span className="text-indigo-300 font-medium">{selectedClass.name}</span>
+                                                </div>
+                                                <button onClick={handleBatchGrade} disabled={!canGrade}
+                                                    className="btn-primary min-w-[230px] justify-center disabled:opacity-40">
+                                                    {loading ? (
+                                                        <><svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg> Đang chấm {files.length} ảnh...</>
+                                                    ) : (
+                                                        <><svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" /></svg> ⚡ Chấm tất cả ({files.length} ảnh)</>
+                                                    )}
+                                                </button>
+                                            </div>
+
+                                            {/* Progress */}
+                                            {loading && (
+                                                <div className="mt-4">
+                                                    <div className="progress-bar">
+                                                        <div className="progress-fill" style={{ width: `${progress}%` }}></div>
+                                                    </div>
+                                                    <p className="text-[10px] text-slate-500 mt-2 text-center">⏳ Đang phân tích {files.length} ảnh bằng YOLO + Histogram...</p>
+                                                </div>
+                                            )}
+
+                                            {error && <div className="mt-4 p-4 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-400 text-sm font-semibold">❌ {error}</div>}
+                                        </div>
+                                    )}
+
+                                    {/* ═══ Batch Results ═══ */}
+                                    {batchResults && (
+                                        <div className="space-y-6 animate-fade-in">
+                                            {/* Summary Cards */}
+                                            <div className="glass card">
+                                                <h2 className="text-lg font-black mb-4 flex items-center gap-2">
+                                                    📊 Kết quả chấm hàng loạt
+                                                </h2>
+                                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                                    <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
+                                                        <p className="text-2xl font-black text-sky-400">{batchResults.total}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Tổng ảnh</p>
+                                                    </div>
+                                                    <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
+                                                        <p className="text-2xl font-black text-emerald-400">{batchResults.success}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Thành công</p>
+                                                    </div>
+                                                    <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
+                                                        <p className="text-2xl font-black text-rose-400">{batchResults.failed}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Thất bại</p>
+                                                    </div>
+                                                    <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
+                                                        <p className={`text-2xl font-black ${avgScore >= 75 ? 'text-emerald-400' : avgScore >= 50 ? 'text-yellow-400' : 'text-rose-400'}`}>{avgScore}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Điểm TB</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Results Grid */}
+                                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                                                {batchResults.results.map((r, idx) => {
+                                                    const g = r.data?.grading;
+                                                    const score = g?.score || 0;
+                                                    const scoreColor = score >= 75 ? 'text-emerald-400' : score >= 50 ? 'text-yellow-400' : 'text-rose-400';
+                                                    const borderColor = score >= 75 ? 'border-emerald-500/20' : score >= 50 ? 'border-yellow-500/20' : 'border-rose-500/20';
+                                                    return (
+                                                        <div key={idx} className={`result-card cursor-pointer ${r.status === 'ok' ? borderColor : 'border-rose-500/30'}`}
+                                                            onClick={() => r.status === 'ok' && setShowResultDetail(r)}>
+                                                            {r.status === 'ok' ? (
+                                                                <>
+                                                                    <div className="relative h-36">
+                                                                        <img src={r.data.student_image_url} alt={r.filename} className="w-full h-full object-cover" />
+                                                                        <div className="absolute top-2 left-2 px-2 py-1 bg-black/70 rounded-lg text-[10px] text-slate-300 font-bold">#{idx + 1}</div>
+                                                                        <div className={`absolute top-2 right-2 px-3 py-1 bg-black/70 rounded-lg text-lg font-black ${scoreColor}`}>{score}</div>
+                                                                    </div>
+                                                                    <div className="p-3">
+                                                                        <p className="text-xs font-bold text-slate-300 truncate mb-2" title={r.filename}>{r.filename}</p>
+                                                                        <div className="grid grid-cols-2 gap-2">
+                                                                            <div>
+                                                                                <p className="text-[9px] text-slate-600 uppercase">YOLO</p>
+                                                                                <p className="text-xs font-black text-sky-400">{g?.breakdown?.chart_type || 0}<span className="text-slate-600">/50</span></p>
+                                                                            </div>
+                                                                            <div>
+                                                                                <p className="text-[9px] text-slate-600 uppercase">Histogram</p>
+                                                                                <p className="text-xs font-black text-indigo-400">{g?.breakdown?.content || 0}<span className="text-slate-600">/50</span></p>
+                                                                            </div>
+                                                                        </div>
+                                                                        <p className="text-[10px] text-sky-400/60 mt-2 font-semibold">Nhấn xem chi tiết →</p>
+                                                                    </div>
+                                                                </>
+                                                            ) : (
+                                                                <div className="p-4">
+                                                                    <div className="flex items-center gap-2 mb-2">
+                                                                        <span className="text-rose-400 text-lg">❌</span>
+                                                                        <p className="text-xs font-bold text-slate-300 truncate">#{idx + 1} {r.filename}</p>
+                                                                    </div>
+                                                                    <p className="text-xs text-rose-400/80">{r.error || 'Lỗi chấm điểm'}</p>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+                                </>
+                            )}
+                        </main>
+                    </div>
+
+                    <footer className="mt-16 pt-6 border-t border-white/5 text-center text-slate-600 text-[10px] uppercase tracking-[0.3em] font-bold">
+                        &copy; 2026 DSP AutoGrader Premium • Cổng Sinh viên
+                    </footer>
+
+                    {/* Modals */}
+                    {showEditProfile && <ProfileModal user={user} classes={classes} onClose={() => setShowEditProfile(false)} onSaved={handleProfileSaved} />}
+                    {showResultDetail && <ResultDetailModal result={showResultDetail} onClose={() => setShowResultDetail(null)} />}
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>

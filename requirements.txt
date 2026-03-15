@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+ultralytics
+opencv-python
+numpy
+scipy
+python-multipart
+pydantic
+firebase-admin
+python-dotenv
+easyocr
+fpdf2

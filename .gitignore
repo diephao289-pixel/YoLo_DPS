@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+.vscode/
+backend/__pycache__/
+backend/uploads/*.jpg
+backend/uploads/*.png
+backend/uploads/*.jpeg
+backend/reports/*.pdf
+*.bak
+
+# Firebase credentials (KHÔNG push lên public repo)
+backend/serviceAccountKey.json

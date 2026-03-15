@@ -1,0 +1,50 @@
+{
+    "submission_id": "550e8400-e29b-41d4-a716-446655440000",
+    "student_id": "SV123456",
+    "timestamp": "2026-03-13T10:00:00Z",
+    "student_image_url": "http://localhost:8000/uploads/student_example.jpg",
+    "reference_image_url": "http://localhost:8000/uploads/reference_example.jpg",
+    "student_detections": {
+        "fft_magnitude": 0.57,
+        "fourier_series": 0.18,
+        "discrete_signal": 0.13
+    },
+    "reference_detections": {
+        "fft_magnitude": 0.91,
+        "freq_spectrum": 0.06
+    },
+    "grading": {
+        "score": 78,
+        "similarity": 78,
+        "max_score": 100,
+        "breakdown": {
+            "chart_type": 50,
+            "content": 28
+        },
+        "breakdown_detail": {
+            "components": {
+                "student_top": "fft_magnitude",
+                "reference_top": "fft_magnitude",
+                "student_top3": { "fft_magnitude": 57.0, "fourier_series": 18.0, "discrete_signal": 13.0 },
+                "ref_top3": { "fft_magnitude": 91.0, "freq_spectrum": 6.0 },
+                "matched": 1,
+                "ref_count": 1,
+                "ratio": 100.0
+            },
+            "avg_similarity": 56.2
+        },
+        "feedback": "✅ Loại biểu đồ: Khớp hoàn toàn — 'fft_magnitude' (57.0%). | ⚠️ Nội dung ảnh: Tương đồng 56.2% — có sai lệch."
+    },
+    "_model_classes": [
+        "crosscorrelation",
+        "discrete_signal",
+        "fft_magnitude",
+        "fourier_series",
+        "freq_spectrum",
+        "impulse_response",
+        "pole_zero",
+        "step_response",
+        "window_freq_response",
+        "window_function"
+    ]
+}

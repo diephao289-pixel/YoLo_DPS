@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DSP AutoGrader | Đăng nhập</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="bg-[#0F172A] text-slate-200">
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        const API = window.location.origin;
+
+        function LoginApp() {
+            const [mode, setMode] = useState('login'); // login | register | forgot | otp
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState('');
+            const [success, setSuccess] = useState('');
+            const [classes, setClasses] = useState([]);
+
+            // Form fields
+            const [mssv, setMssv] = useState('');
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [password2, setPassword2] = useState('');
+            const [name, setName] = useState('');
+            const [className, setClassName] = useState('');
+            const [otp, setOtp] = useState('');
+            const [newPw, setNewPw] = useState('');
+            const [forgotEmail, setForgotEmail] = useState('');
+
+            // Kiểm tra đã đăng nhập chưa
+            useEffect(() => {
+                const token = localStorage.getItem('dsp_token');
+                if (token) {
+                    fetch(`${API}/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } })
+                        .then(r => r.ok ? r.json() : Promise.reject())
+                        .then(user => {
+                            if (user.role === 'admin') window.location.href = '/admin';
+                            else window.location.href = '/dashboard';
+                        })
+                        .catch(() => localStorage.removeItem('dsp_token'));
+                }
+            }, []);
+
+            // Load danh sách lớp
+            useEffect(() => {
+                fetch(`${API}/classes`).then(r => r.json()).then(setClasses).catch(() => {});
+            }, []);
+
+            const handleLogin = async (e) => {
+                e.preventDefault();
+                setError(''); setLoading(true);
+                try {
+                    const res = await fetch(`${API}/auth/login`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ mssv, password })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.detail || 'Lỗi đăng nhập');
+                    localStorage.setItem('dsp_token', data.token);
+                    localStorage.setItem('dsp_user', JSON.stringify(data.user));
+                    if (data.user.role === 'admin') window.location.href = '/admin';
+                    else window.location.href = '/dashboard';
+                } catch (err) {
+                    setError(err.message);
+                } finally { setLoading(false); }
+            };
+
+            const handleRegister = async (e) => {
+                e.preventDefault();
+                setError(''); setSuccess('');
+                if (password !== password2) { setError('Mật khẩu xác nhận không khớp'); return; }
+                setLoading(true);
+                try {
+                    const res = await fetch(`${API}/auth/register`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ mssv, email, password, name, class_name: className })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.detail || 'Lỗi đăng ký');
+                    setSuccess('Đăng ký thành công! Hãy đăng nhập.');
+                    setMode('login');
+                } catch (err) {
+                    setError(err.message);
+                } finally { setLoading(false); }
+            };
+
+            const handleForgot = async (e) => {
+                e.preventDefault();
+                setError(''); setSuccess(''); setLoading(true);
+                try {
+                    const res = await fetch(`${API}/auth/forgot-password`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email: forgotEmail })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.detail || 'Lỗi');
+                    setSuccess('Mã OTP đã được tạo. Kiểm tra console server hoặc email.');
+                    setMode('otp');
+                } catch (err) { setError(err.message); }
+                finally { setLoading(false); }
+            };
+
+            const handleResetPw = async (e) => {
+                e.preventDefault();
+                setError(''); setLoading(true);
+                try {
+                    const res = await fetch(`${API}/auth/reset-password`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email: forgotEmail, otp, new_password: newPw })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.detail || 'Lỗi');
+                    setSuccess('Đặt lại mật khẩu thành công! Đăng nhập lại.');
+                    setMode('login');
+                } catch (err) { setError(err.message); }
+                finally { setLoading(false); }
+            };
+
+            const inputClass = "w-full bg-slate-800/60 border border-white/10 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-sky-500 transition-all placeholder:text-slate-600";
+            const btnClass = "w-full py-3 rounded-xl font-bold text-sm text-white transition-all flex items-center justify-center gap-2 disabled:opacity-50";
+
+            return (
+                <div className="min-h-screen flex items-center justify-center p-4">
+                    <div className="w-full max-w-md">
+                        {/* Logo */}
+                        <div className="text-center mb-8">
+                            <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center shadow-lg shadow-sky-500/20 mb-4">
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-9 w-9 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                                </svg>
+                            </div>
+                            <h1 className="text-2xl font-black gradient-text">DSP AutoGrader</h1>
+                            <p className="text-slate-500 text-sm mt-1">Hệ thống chấm điểm tự động</p>
+                        </div>
+
+                        <div className="glass rounded-3xl border border-white/5 p-8">
+                            {error && <div className="mb-4 p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-400 text-sm">{error}</div>}
+                            {success && <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-400 text-sm">{success}</div>}
+
+                            {/* ─── Login ──────────────────────────── */}
+                            {mode === 'login' && (
+                                <form onSubmit={handleLogin} className="space-y-4">
+                                    <h2 className="text-lg font-black text-center mb-2">Đăng nhập</h2>
+                                    <input value={mssv} onChange={e => setMssv(e.target.value)} className={inputClass}
+                                        placeholder="Mã số sinh viên (MSSV)" required />
+                                    <input type="password" value={password} onChange={e => setPassword(e.target.value)} className={inputClass}
+                                        placeholder="Mật khẩu" required />
+                                    <button type="submit" disabled={loading} className={btnClass}
+                                        style={{ background: 'linear-gradient(135deg,#38bdf8,#818cf8)' }}>
+                                        {loading ? '⏳ Đang xử lý...' : '🔐 Đăng nhập'}
+                                    </button>
+                                    <div className="flex justify-between text-xs pt-2">
+                                        <button type="button" onClick={() => { setMode('register'); setError(''); setSuccess(''); }}
+                                            className="text-sky-400 hover:text-sky-300 font-bold">Đăng ký tài khoản</button>
+                                        <button type="button" onClick={() => { setMode('forgot'); setError(''); setSuccess(''); }}
+                                            className="text-slate-500 hover:text-slate-400">Quên mật khẩu?</button>
+                                    </div>
+                                    <div className="pt-3 border-t border-white/5">
+                                        <a href="/admin-login"
+                                            className="w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-400 hover:bg-amber-500/20 transition-all">
+                                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                            Bạn là Giảng viên? Đăng nhập Admin
+                                        </a>
+                                    </div>
+                                </form>
+                            )}
+
+                            {/* ─── Register ──────────────────────── */}
+                            {mode === 'register' && (
+                                <form onSubmit={handleRegister} className="space-y-4">
+                                    <h2 className="text-lg font-black text-center mb-2">Đăng ký</h2>
+                                    <input value={name} onChange={e => setName(e.target.value)} className={inputClass}
+                                        placeholder="Họ và tên" required />
+                                    <input value={mssv} onChange={e => setMssv(e.target.value)} className={inputClass}
+                                        placeholder="Mã số sinh viên (MSSV)" required />
+                                    <input type="email" value={email} onChange={e => setEmail(e.target.value)} className={inputClass}
+                                        placeholder="Email sinh viên" required />
+                                    <select value={className} onChange={e => setClassName(e.target.value)} className={inputClass}>
+                                        <option value="">— Chọn lớp (nếu có) —</option>
+                                        {classes.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                                    </select>
+                                    <input type="password" value={password} onChange={e => setPassword(e.target.value)} className={inputClass}
+                                        placeholder="Mật khẩu (≥6 ký tự)" required minLength={6} />
+                                    <input type="password" value={password2} onChange={e => setPassword2(e.target.value)} className={inputClass}
+                                        placeholder="Xác nhận mật khẩu" required />
+                                    <button type="submit" disabled={loading} className={btnClass}
+                                        style={{ background: 'linear-gradient(135deg,#34d399,#38bdf8)' }}>
+                                        {loading ? '⏳ Đang xử lý...' : '📝 Đăng ký'}
+                                    </button>
+                                    <p className="text-center text-xs">
+                                        Đã có tài khoản?{' '}
+                                        <button type="button" onClick={() => { setMode('login'); setError(''); setSuccess(''); }}
+                                            className="text-sky-400 hover:text-sky-300 font-bold">Đăng nhập</button>
+                                    </p>
+                                </form>
+                            )}
+
+                            {/* ─── Forgot Password ──────────────── */}
+                            {mode === 'forgot' && (
+                                <form onSubmit={handleForgot} className="space-y-4">
+                                    <h2 className="text-lg font-black text-center mb-2">Quên mật khẩu</h2>
+                                    <p className="text-xs text-slate-500 text-center">Nhập email đã đăng ký để nhận mã OTP</p>
+                                    <input type="email" value={forgotEmail} onChange={e => setForgotEmail(e.target.value)} className={inputClass}
+                                        placeholder="Email đã đăng ký" required />
+                                    <button type="submit" disabled={loading} className={btnClass}
+                                        style={{ background: 'linear-gradient(135deg,#fbbf24,#f87171)' }}>
+                                        {loading ? '⏳ Đang gửi...' : '📧 Gửi mã OTP'}
+                                    </button>
+                                    <p className="text-center text-xs">
+                                        <button type="button" onClick={() => { setMode('login'); setError(''); setSuccess(''); }}
+                                            className="text-slate-500 hover:text-slate-400">← Quay lại đăng nhập</button>
+                                    </p>
+                                </form>
+                            )}
+
+                            {/* ─── OTP & Reset ──────────────────── */}
+                            {mode === 'otp' && (
+                                <form onSubmit={handleResetPw} className="space-y-4">
+                                    <h2 className="text-lg font-black text-center mb-2">Đặt lại mật khẩu</h2>
+                                    <p className="text-xs text-slate-500 text-center">Nhập mã OTP và mật khẩu mới</p>
+                                    <input value={otp} onChange={e => setOtp(e.target.value)} className={inputClass}
+                                        placeholder="Mã OTP (6 số)" required maxLength={6} />
+                                    <input type="password" value={newPw} onChange={e => setNewPw(e.target.value)} className={inputClass}
+                                        placeholder="Mật khẩu mới (≥6 ký tự)" required minLength={6} />
+                                    <button type="submit" disabled={loading} className={btnClass}
+                                        style={{ background: 'linear-gradient(135deg,#38bdf8,#818cf8)' }}>
+                                        {loading ? '⏳ Đang xử lý...' : '🔑 Đặt lại mật khẩu'}
+                                    </button>
+                                    <p className="text-center text-xs">
+                                        <button type="button" onClick={() => { setMode('login'); setError(''); setSuccess(''); }}
+                                            className="text-slate-500 hover:text-slate-400">← Quay lại đăng nhập</button>
+                                    </p>
+                                </form>
+                            )}
+                        </div>
+
+                        <p className="text-center text-slate-600 text-[10px] uppercase tracking-[0.3em] font-bold mt-8">
+                            &copy; 2026 DSP AutoGrader Premium
+                        </p>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<LoginApp />);
+    </script>
+</body>
+</html>
