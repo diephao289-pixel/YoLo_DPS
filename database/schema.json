@@ -2,8 +2,8 @@
     "submission_id": "550e8400-e29b-41d4-a716-446655440000",
     "student_id": "SV123456",
     "timestamp": "2026-03-13T10:00:00Z",
-    "student_image_url": "http://localhost:8000/uploads/student_example.jpg",
-    "reference_image_url": "http://localhost:8000/uploads/reference_example.jpg",
+    "student_image_url": "http://localhost:8080/uploads/student_example.jpg",
+    "reference_image_url": "http://localhost:8080/uploads/reference_example.jpg",
     "student_detections": {
         "fft_magnitude": 0.57,
         "fourier_series": 0.18,

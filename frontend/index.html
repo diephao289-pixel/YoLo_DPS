@@ -319,8 +319,10 @@
             if (authLoading) return <div className="min-h-screen flex items-center justify-center"><p className="text-slate-500 text-lg">⏳ Đang tải...</p></div>;
 
             const okResults = batchResults?.results?.filter(r => r.status === 'ok') || [];
-            const avgScore = okResults.length > 0
-                ? Math.round(okResults.reduce((s, r) => s + (r.data?.grading?.score || 0), 0) / okResults.length)
+            const passResults = okResults.filter(r => (r.data?.grading?.score || 0) > 0);
+            const failResults = (batchResults?.results || []).filter(r => r.status !== 'ok' || (r.data?.grading?.score || 0) === 0);
+            const avgScore = passResults.length > 0
+                ? Math.round(passResults.reduce((s, r) => s + (r.data?.grading?.score || 0), 0) / passResults.length)
                 : 0;
 
             return (
@@ -562,12 +564,12 @@
                                                         <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Tổng ảnh</p>
                                                     </div>
                                                     <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
-                                                        <p className="text-2xl font-black text-emerald-400">{batchResults.success}</p>
-                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Thành công</p>
+                                                        <p className="text-2xl font-black text-emerald-400">{passResults.length}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Đạt</p>
                                                     </div>
                                                     <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
-                                                        <p className="text-2xl font-black text-rose-400">{batchResults.failed}</p>
-                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Thất bại</p>
+                                                        <p className="text-2xl font-black text-rose-400">{failResults.length}</p>
+                                                        <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Không đạt</p>
                                                     </div>
                                                     <div className="p-4 bg-slate-800/50 rounded-xl text-center border border-white/5">
                                                         <p className={`text-2xl font-black ${avgScore >= 75 ? 'text-emerald-400' : avgScore >= 50 ? 'text-yellow-400' : 'text-rose-400'}`}>{avgScore}</p>
@@ -581,10 +583,11 @@
                                                 {batchResults.results.map((r, idx) => {
                                                     const g = r.data?.grading;
                                                     const score = g?.score || 0;
+                                                    const isPass = r.status === 'ok' && score > 0;
                                                     const scoreColor = score >= 75 ? 'text-emerald-400' : score >= 50 ? 'text-yellow-400' : 'text-rose-400';
-                                                    const borderColor = score >= 75 ? 'border-emerald-500/20' : score >= 50 ? 'border-yellow-500/20' : 'border-rose-500/20';
+                                                    const borderColor = isPass ? (score >= 75 ? 'border-emerald-500/20' : score >= 50 ? 'border-yellow-500/20' : 'border-orange-500/20') : 'border-rose-500/30';
                                                     return (
-                                                        <div key={idx} className={`result-card cursor-pointer ${r.status === 'ok' ? borderColor : 'border-rose-500/30'}`}
+                                                        <div key={idx} className={`result-card cursor-pointer ${borderColor}`}
                                                             onClick={() => r.status === 'ok' && setShowResultDetail(r)}>
                                                             {r.status === 'ok' ? (
                                                                 <>
@@ -592,6 +595,7 @@
                                                                         <img src={r.data.student_image_url} alt={r.filename} className="w-full h-full object-cover" />
                                                                         <div className="absolute top-2 left-2 px-2 py-1 bg-black/70 rounded-lg text-[10px] text-slate-300 font-bold">#{idx + 1}</div>
                                                                         <div className={`absolute top-2 right-2 px-3 py-1 bg-black/70 rounded-lg text-lg font-black ${scoreColor}`}>{score}</div>
+                                                                        {score === 0 && <div className="absolute bottom-2 left-2 px-2 py-1 bg-rose-600/90 rounded-lg text-[10px] text-white font-black">❌ KHÔNG ĐẠT</div>}
                                                                     </div>
                                                                     <div className="p-3">
                                                                         <p className="text-xs font-bold text-slate-300 truncate mb-2" title={r.filename}>{r.filename}</p>

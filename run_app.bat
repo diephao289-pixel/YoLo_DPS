@@ -25,11 +25,11 @@ timeout /t 12 /nobreak > nul
 
 :: Mở Dashboard trong trình duyệt
 echo [3/3] Opening Dashboard...
-start "" "http://localhost:8000"
+start "" "http://localhost:8080"
 
 echo ======================================================
 echo   System is running! 
-echo   Backend: http://localhost:8000
+echo   Backend: http://localhost:8080
 echo   Dashboard: Opening in browser...
 echo ======================================================
 pause
