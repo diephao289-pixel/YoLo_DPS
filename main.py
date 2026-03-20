@@ -442,6 +442,42 @@ async def get_student_submissions(class_name: Optional[str] = None, authorizatio
     return firebase_service.get_student_submissions(user['mssv'], class_name)
 
 
+@app.get("/student/submissions/{submission_id}", summary="Chi tiết 1 bài nộp của SV")
+async def get_student_submission_detail(submission_id: str, authorization: Optional[str] = Header(None)):
+    user = require_auth(authorization)
+    sub = firebase_service.get_submission(submission_id)
+    if not sub or sub.get('student_id') != user['mssv']:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bài nộp")
+    return sub
+
+
+@app.delete("/student/submissions/{submission_id}", summary="SV xóa 1 bài nộp của mình")
+async def delete_student_submission(submission_id: str, authorization: Optional[str] = Header(None)):
+    user = require_auth(authorization)
+    sub = firebase_service.get_submission(submission_id)
+    if not sub or sub.get('student_id') != user['mssv']:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bài nộp")
+    ok = firebase_service.delete_submission(submission_id)
+    if not ok:
+        raise HTTPException(status_code=500, detail="Lỗi xóa bài nộp")
+    return {"status": "deleted", "id": submission_id}
+
+
+@app.delete("/student/submissions", summary="SV xóa nhiều bài nộp")
+async def delete_student_submissions_bulk(data: dict, authorization: Optional[str] = Header(None)):
+    user = require_auth(authorization)
+    ids = data.get('ids', [])
+    results = []
+    for sid in ids:
+        sub = firebase_service.get_submission(sid)
+        if sub and sub.get('student_id') == user['mssv']:
+            ok = firebase_service.delete_submission(sid)
+            results.append({'id': sid, 'status': 'deleted' if ok else 'error'})
+        else:
+            results.append({'id': sid, 'status': 'not_found'})
+    return {'results': results}
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # ADMIN: Submissions, Regrade, Export
 # ═══════════════════════════════════════════════════════════════════════════════

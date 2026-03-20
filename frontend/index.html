@@ -215,6 +215,8 @@
             const [dragOver, setDragOver]         = useState(false);
 
             const [history, setHistory]           = useState([]);
+            const [selectedHistoryIds, setSelectedHistoryIds] = useState([]);
+            const [historyDetail, setHistoryDetail] = useState(null);
             const [showProfile, setShowProfile]   = useState(false);
             const [showEditProfile, setShowEditProfile] = useState(false);
             const [showResultDetail, setShowResultDetail] = useState(null);
@@ -306,6 +308,34 @@
                         .then(r => r.json()).then(setHistory).catch(() => {});
                 } catch (err) { setError(err.message); }
                 finally { setLoading(false); setTimeout(() => setProgress(0), 1500); }
+            };
+
+            // Xóa lịch sử đã chọn
+            const handleDeleteHistory = async () => {
+                if (selectedHistoryIds.length === 0) return;
+                if (!confirm(`Xóa ${selectedHistoryIds.length} bài nộp?`)) return;
+                try {
+                    await fetch(`${API}/student/submissions`, {
+                        method: 'DELETE',
+                        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ids: selectedHistoryIds })
+                    });
+                    setHistory(prev => prev.filter(h => !selectedHistoryIds.includes(h.id)));
+                    setSelectedHistoryIds([]);
+                } catch (err) { alert('Lỗi xóa: ' + err.message); }
+            };
+
+            // Xem chi tiết bài nộp
+            const handleViewHistory = async (sub) => {
+                try {
+                    const res = await fetch(`${API}/student/submissions/${sub.id}`, { headers: authHeaders() });
+                    if (!res.ok) throw new Error('Không tìm thấy');
+                    const data = await res.json();
+                    setHistoryDetail(data);
+                } catch (err) {
+                    setHistoryDetail(sub); // fallback: dùng data có sẵn
+                }
+            };
             };
 
             const handleProfileSaved = (formData) => {
@@ -403,16 +433,29 @@
 
                             {/* Lịch sử */}
                             <div className="glass card">
-                                <h2 className="text-sm font-bold mb-3 flex items-center gap-2 text-slate-300 uppercase tracking-wider">
-                                    <svg className="h-4 w-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                    Lịch sử chấm
-                                </h2>
+                                <div className="flex justify-between items-center mb-3">
+                                    <h2 className="text-sm font-bold flex items-center gap-2 text-slate-300 uppercase tracking-wider">
+                                        <svg className="h-4 w-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                        Lịch sử chấm
+                                    </h2>
+                                    {selectedHistoryIds.length > 0 && (
+                                        <button onClick={handleDeleteHistory}
+                                            className="text-[10px] text-rose-400 hover:text-rose-300 font-bold flex items-center gap-1">
+                                            🗑 Xóa ({selectedHistoryIds.length})
+                                        </button>
+                                    )}
+                                </div>
                                 {history.length === 0
                                     ? <p className="text-slate-600 text-xs italic py-4 text-center">Chưa có dữ liệu</p>
                                     : <div className="space-y-2 max-h-64 overflow-y-auto">
                                         {history.slice(0, 20).map(h => (
-                                            <div key={h.id} className="p-3 rounded-xl bg-slate-800/40 border border-white/5 flex justify-between items-center">
-                                                <div>
+                                            <div key={h.id} className="p-3 rounded-xl bg-slate-800/40 border border-white/5 flex items-center gap-2 hover:bg-slate-800/70 transition-colors">
+                                                <input type="checkbox" className="accent-rose-400 flex-shrink-0"
+                                                    checked={selectedHistoryIds.includes(h.id)}
+                                                    onChange={() => setSelectedHistoryIds(prev =>
+                                                        prev.includes(h.id) ? prev.filter(x => x !== h.id) : [...prev, h.id]
+                                                    )} />
+                                                <div className="flex-1 cursor-pointer" onClick={() => handleViewHistory(h)}>
                                                     <p className="font-semibold text-slate-200 text-xs">{h.class_name || 'N/A'}</p>
                                                     <p className="text-[10px] text-slate-500">{h.timestamp ? new Date(h.timestamp).toLocaleString('vi-VN') : '—'}</p>
                                                 </div>
@@ -643,6 +686,62 @@
                     {/* Modals */}
                     {showEditProfile && <ProfileModal user={user} classes={classes} onClose={() => setShowEditProfile(false)} onSaved={handleProfileSaved} />}
                     {showResultDetail && <ResultDetailModal result={showResultDetail} onClose={() => setShowResultDetail(null)} />}
+
+                    {/* Modal xem chi tiết lịch sử */}
+                    {historyDetail && (
+                        <div className="modal-overlay" onClick={() => setHistoryDetail(null)}>
+                            <div className="modal-content" style={{ maxWidth: '700px' }} onClick={e => e.stopPropagation()}>
+                                <div className="flex justify-between items-center mb-6">
+                                    <div>
+                                        <h2 className="text-lg font-black text-sky-300">📋 Chi tiết bài nộp</h2>
+                                        <p className="text-xs text-slate-500 mt-1">{historyDetail.class_name || 'N/A'} — {historyDetail.timestamp ? new Date(historyDetail.timestamp).toLocaleString('vi-VN') : '—'}</p>
+                                    </div>
+                                    <button onClick={() => setHistoryDetail(null)} className="text-slate-500 hover:text-white text-xl">✕</button>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-6 items-center mb-6">
+                                    <div className="flex justify-center">
+                                        <ScoreRing score={historyDetail.score || 0} max={100} size={140} />
+                                    </div>
+                                    <div className="space-y-3">
+                                        {(() => {
+                                            const bd = historyDetail.breakdown || {};
+                                            return (<>
+                                                <BreakdownBar label="Cấu trúc / Chu kỳ (SSIM)" value={bd.structure || 0} max={40} color="#38bdf8" />
+                                                <BreakdownBar label="Số liệu (Pixel Match)" value={bd.pixel_match || 0} max={30} color="#818cf8" />
+                                                <BreakdownBar label="Phân bố màu (Histogram)" value={bd.color_distribution || 0} max={30} color="#34d399" />
+                                                {historyDetail.breakdown_detail?.type_matched === false && (
+                                                    <p className="text-xs text-rose-400 font-bold mt-1">❌ Loại biểu đồ khác → 0 điểm</p>
+                                                )}
+                                            </>);
+                                        })()}
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-4 mb-6">
+                                    <div>
+                                        <p className="text-xs text-sky-400 font-bold uppercase tracking-wider mb-2">Bài của bạn</p>
+                                        {historyDetail.student_image_url
+                                            ? <img src={historyDetail.student_image_url} alt="Student" className="w-full rounded-xl border border-sky-500/20 object-contain bg-slate-900/60" style={{ maxHeight: '180px' }} />
+                                            : <p className="text-xs text-slate-600">Không có ảnh</p>}
+                                    </div>
+                                    <div>
+                                        <p className="text-xs text-indigo-400 font-bold uppercase tracking-wider mb-2">Ảnh chuẩn</p>
+                                        {historyDetail.reference_image_url
+                                            ? <img src={historyDetail.reference_image_url} alt="Reference" className="w-full rounded-xl border border-indigo-500/20 object-contain bg-slate-900/60" style={{ maxHeight: '180px' }} />
+                                            : <p className="text-xs text-slate-600">Không có ảnh</p>}
+                                    </div>
+                                </div>
+
+                                <div className="p-3 bg-indigo-500/10 border border-indigo-500/20 rounded-xl mb-4">
+                                    <p className="text-xs text-indigo-400 font-black uppercase mb-1">Nhận xét AI</p>
+                                    <p className="text-sm text-slate-300">{historyDetail.feedback || '—'}</p>
+                                </div>
+
+                                <button onClick={() => setHistoryDetail(null)} className="w-full py-2 bg-slate-800 rounded-xl text-sm text-slate-400 font-bold hover:bg-slate-700">Đóng</button>
+                            </div>
+                        </div>
+                    )}
                 </div>
             );
         }
