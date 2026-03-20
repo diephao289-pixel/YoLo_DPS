@@ -82,84 +82,159 @@ class DSPProcessor:
 
     def calculate_similarity_score(self, student_dets, ref_dets, student_img, ref_img):
         """
-        Chấm điểm dựa trên 2 tiêu chí:
-          1. Loại biểu đồ (50đ): Top-1 class của 2 ảnh có khớp không
-          2. Nội dung ảnh  (50đ): So sánh histogram toàn ảnh
+        Chấm điểm NGHIÊM NGẶT:
+          1. Loại biểu đồ KHÁC → 0 điểm toàn bộ (không cần so tiếp)
+          2. Loại biểu đồ ĐÚNG → tiếp tục chấm nội dung:
+             - So sánh cấu trúc (SSIM): đánh giá chu kỳ, hình dạng đường nét (40đ)
+             - So sánh pixel chính xác (Template Matching): đánh giá số liệu (30đ)
+             - So sánh phân bố màu (Histogram): đánh giá tổng thể (30đ)
+        Tổng: 100đ nếu đúng hoàn toàn
         """
-        scores = {'chart_type': 0, 'content': 0}
+        scores = {'chart_type': 0, 'structure': 0, 'pixel_match': 0, 'color_distribution': 0}
         feedback = []
         breakdown_detail = {}
 
-        # ── Tiêu chí 1: Loại biểu đồ (50đ) ─────────────────────────────────
-        W_TYPE = 50
-
+        # ── Bước 1: Kiểm tra loại biểu đồ ──────────────────────────────────
         student_top = max(student_dets, key=student_dets.get) if student_dets else None
         ref_top = max(ref_dets, key=ref_dets.get) if ref_dets else None
-        student_top3 = sorted(student_dets, key=student_dets.get, reverse=True)[:3] if student_dets else []
-        ref_top3 = sorted(ref_dets, key=ref_dets.get, reverse=True)[:3] if ref_dets else []
 
         breakdown_detail['components'] = {
             'student_top': student_top,
             'reference_top': ref_top,
-            'student_top3': {k: round(student_dets[k] * 100, 1) for k in student_top3},
-            'ref_top3': {k: round(ref_dets[k] * 100, 1) for k in ref_top3},
-            'matched': 0,
-            'ref_count': 1,
-            'ratio': 0.0
+            'student_conf': round(student_dets.get(student_top, 0) * 100, 1) if student_top else 0,
+            'ref_conf': round(ref_dets.get(ref_top, 0) * 100, 1) if ref_top else 0,
         }
 
-        if student_top and ref_top:
-            if student_top == ref_top:
-                scores['chart_type'] = W_TYPE
-                breakdown_detail['components']['matched'] = 1
-                breakdown_detail['components']['ratio'] = 100.0
-                feedback.append(
-                    f"✅ Loại biểu đồ: Khớp hoàn toàn — '{student_top}' ({student_dets[student_top] * 100:.1f}%)."
-                )
-            elif student_top in ref_top3 or ref_top in student_top3:
-                scores['chart_type'] = round(W_TYPE * 0.6)
-                breakdown_detail['components']['ratio'] = 60.0
-                feedback.append(
-                    f"⚠️ Loại biểu đồ: Gần khớp — sinh viên '{student_top}', chuẩn '{ref_top}'."
-                )
-            else:
-                scores['chart_type'] = 0
-                breakdown_detail['components']['ratio'] = 0.0
-                feedback.append(
-                    f"❌ Loại biểu đồ: Không khớp — sinh viên '{student_top}', chuẩn '{ref_top}'."
-                )
-        else:
-            scores['chart_type'] = W_TYPE
-            feedback.append("ℹ️ Loại biểu đồ: Không nhận diện được, bỏ qua tiêu chí này.")
+        # Nếu loại biểu đồ KHÁC → 0 điểm toàn bộ, dừng ngay
+        if student_top and ref_top and student_top != ref_top:
+            scores = {'chart_type': 0, 'structure': 0, 'pixel_match': 0, 'color_distribution': 0}
+            breakdown_detail['type_matched'] = False
+            feedback.append(
+                f"❌ Loại biểu đồ KHÁC: sinh viên '{student_top}' ≠ chuẩn '{ref_top}' → 0 điểm."
+            )
+            return {
+                'score': 0,
+                'similarity': 0,
+                'breakdown': scores,
+                'breakdown_detail': breakdown_detail,
+                'feedback': " | ".join(feedback),
+                'max_score': 100
+            }
 
-        # ── Tiêu chí 2: Nội dung ảnh – so sánh histogram (50đ) ──────────────
-        W_CONTENT = 50
+        # Nếu không nhận diện được → cũng coi như sai
+        if not student_top or not ref_top:
+            feedback.append("❌ Không nhận diện được loại biểu đồ → 0 điểm.")
+            return {
+                'score': 0,
+                'similarity': 0,
+                'breakdown': scores,
+                'breakdown_detail': breakdown_detail,
+                'feedback': " | ".join(feedback),
+                'max_score': 100
+            }
+
+        # ── Loại biểu đồ ĐÚNG → chấm chi tiết nội dung ─────────────────────
+        breakdown_detail['type_matched'] = True
+        feedback.append(f"✅ Loại biểu đồ: Khớp — '{student_top}'.")
+
+        size = (256, 256)
+        s_img = cv2.resize(student_img, size)
+        r_img = cv2.resize(ref_img, size)
+        s_gray = cv2.cvtColor(s_img, cv2.COLOR_BGR2GRAY)
+        r_gray = cv2.cvtColor(r_img, cv2.COLOR_BGR2GRAY)
+
+        # ── Tiêu chí 2: Cấu trúc SSIM (40đ) — chu kỳ, hình dạng ───────────
+        W_STRUCT = 40
         try:
-            size = (224, 224)
-            s_img_r = cv2.resize(student_img, size)
-            r_img_r = cv2.resize(ref_img, size)
+            ssim_val = self._compute_ssim(s_gray, r_gray)
+            # Ngưỡng nghiêm ngặt: SSIM < 0.3 = gần 0 điểm
+            if ssim_val < 0.2:
+                struct_score = 0
+            elif ssim_val < 0.5:
+                struct_score = round(W_STRUCT * (ssim_val - 0.2) / 0.3 * 0.4)  # max 40% of W_STRUCT
+            else:
+                struct_score = round(W_STRUCT * ssim_val)
 
+            scores['structure'] = struct_score
+            breakdown_detail['ssim'] = round(ssim_val * 100, 1)
+
+            if ssim_val >= 0.85:
+                feedback.append(f"✅ Cấu trúc (chu kỳ, hình dạng): Rất giống {ssim_val*100:.1f}%.")
+            elif ssim_val >= 0.6:
+                feedback.append(f"⚠️ Cấu trúc: Tương đối giống {ssim_val*100:.1f}% — chu kỳ/hình dạng có sai lệch.")
+            elif ssim_val >= 0.3:
+                feedback.append(f"⚠️ Cấu trúc: Khác biệt nhiều {ssim_val*100:.1f}% — chu kỳ/số liệu sai.")
+            else:
+                feedback.append(f"❌ Cấu trúc: Rất khác {ssim_val*100:.1f}% — sai chu kỳ hoặc dạng sóng.")
+        except Exception as ex:
+            print(f"[Grade] Lỗi SSIM: {ex}")
+            feedback.append("⚠️ Không thể so sánh cấu trúc.")
+
+        # ── Tiêu chí 3: Pixel matching (30đ) — số liệu chính xác ────────────
+        W_PIXEL = 30
+        try:
+            # Template matching (normalized cross-correlation)
+            result = cv2.matchTemplate(s_gray, r_gray, cv2.TM_CCOEFF_NORMED)
+            ncc = float(result[0][0])
+            ncc = max(0.0, ncc)  # clamp to [0, 1]
+
+            # Thêm: so sánh cạnh (edge) để phát hiện khác số liệu
+            s_edges = cv2.Canny(s_gray, 50, 150)
+            r_edges = cv2.Canny(r_gray, 50, 150)
+            edge_diff = np.mean(np.abs(s_edges.astype(float) - r_edges.astype(float))) / 255.0
+            edge_sim = max(0.0, 1.0 - edge_diff * 2)  # scale: nhạy hơn
+
+            pixel_sim = ncc * 0.5 + edge_sim * 0.5
+
+            if pixel_sim < 0.2:
+                pixel_score = 0
+            else:
+                pixel_score = round(W_PIXEL * pixel_sim)
+
+            scores['pixel_match'] = pixel_score
+            breakdown_detail['ncc'] = round(ncc * 100, 1)
+            breakdown_detail['edge_similarity'] = round(edge_sim * 100, 1)
+            breakdown_detail['pixel_match_pct'] = round(pixel_sim * 100, 1)
+
+            if pixel_sim >= 0.85:
+                feedback.append(f"✅ Số liệu: Rất chính xác {pixel_sim*100:.1f}%.")
+            elif pixel_sim >= 0.5:
+                feedback.append(f"⚠️ Số liệu: Gần đúng {pixel_sim*100:.1f}% — có sai lệch giá trị.")
+            else:
+                feedback.append(f"❌ Số liệu: Sai nhiều {pixel_sim*100:.1f}%.")
+        except Exception as ex:
+            print(f"[Grade] Lỗi pixel matching: {ex}")
+            feedback.append("⚠️ Không thể so sánh số liệu.")
+
+        # ── Tiêu chí 4: Phân bố màu Histogram (30đ) — tổng thể ─────────────
+        W_HIST = 30
+        try:
             sim_vals = []
             for ch in range(3):
-                s_h = cv2.calcHist([s_img_r], [ch], None, [64], [0, 256])
-                r_h = cv2.calcHist([r_img_r], [ch], None, [64], [0, 256])
+                s_h = cv2.calcHist([s_img], [ch], None, [64], [0, 256])
+                r_h = cv2.calcHist([r_img], [ch], None, [64], [0, 256])
                 cv2.normalize(s_h, s_h)
                 cv2.normalize(r_h, r_h)
                 sim_vals.append(max(0.0, float(cv2.compareHist(s_h, r_h, cv2.HISTCMP_CORREL))))
 
-            avg_sim = float(np.mean(sim_vals))
-            scores['content'] = round(W_CONTENT * avg_sim)
-            breakdown_detail['avg_similarity'] = round(avg_sim * 100, 1)
-
-            if avg_sim >= 0.75:
-                feedback.append(f"✅ Nội dung ảnh: Tương đồng {avg_sim * 100:.1f}%.")
-            elif avg_sim >= 0.5:
-                feedback.append(f"⚠️ Nội dung ảnh: Tương đồng {avg_sim * 100:.1f}% — có sai lệch.")
+            avg_hist = float(np.mean(sim_vals))
+            if avg_hist < 0.3:
+                hist_score = 0
             else:
-                feedback.append(f"❌ Nội dung ảnh: Chỉ tương đồng {avg_sim * 100:.1f}% — khác biệt nhiều.")
+                hist_score = round(W_HIST * avg_hist)
+
+            scores['color_distribution'] = hist_score
+            breakdown_detail['histogram_similarity'] = round(avg_hist * 100, 1)
+
+            if avg_hist >= 0.85:
+                feedback.append(f"✅ Phân bố màu: Rất giống {avg_hist*100:.1f}%.")
+            elif avg_hist >= 0.5:
+                feedback.append(f"⚠️ Phân bố màu: Khác biệt {avg_hist*100:.1f}%.")
+            else:
+                feedback.append(f"❌ Phân bố màu: Rất khác {avg_hist*100:.1f}%.")
         except Exception as ex:
-            print(f"[Grade] Lỗi so sánh histogram: {ex}")
-            feedback.append("⚠️ Không thể so sánh nội dung ảnh.")
+            print(f"[Grade] Lỗi histogram: {ex}")
+            feedback.append("⚠️ Không thể so sánh phân bố màu.")
 
         total_score = sum(scores.values())
         return {
@@ -170,6 +245,33 @@ class DSPProcessor:
             'feedback': " | ".join(feedback),
             'max_score': 100
         }
+
+    def _compute_ssim(self, img1, img2):
+        """
+        Tính SSIM (Structural Similarity Index) giữa 2 ảnh grayscale.
+        Không cần scikit-image, tự implement theo công thức gốc.
+        """
+        C1 = (0.01 * 255) ** 2
+        C2 = (0.03 * 255) ** 2
+
+        img1 = img1.astype(np.float64)
+        img2 = img2.astype(np.float64)
+
+        mu1 = cv2.GaussianBlur(img1, (11, 11), 1.5)
+        mu2 = cv2.GaussianBlur(img2, (11, 11), 1.5)
+
+        mu1_sq = mu1 ** 2
+        mu2_sq = mu2 ** 2
+        mu1_mu2 = mu1 * mu2
+
+        sigma1_sq = cv2.GaussianBlur(img1 ** 2, (11, 11), 1.5) - mu1_sq
+        sigma2_sq = cv2.GaussianBlur(img2 ** 2, (11, 11), 1.5) - mu2_sq
+        sigma12 = cv2.GaussianBlur(img1 * img2, (11, 11), 1.5) - mu1_mu2
+
+        ssim_map = ((2 * mu1_mu2 + C1) * (2 * sigma12 + C2)) / \
+                   ((mu1_sq + mu2_sq + C1) * (sigma1_sq + sigma2_sq + C2))
+
+        return float(np.mean(ssim_map))
 
     # ─────────────────────────────────────────────────────────────────────────
     # HELPER METHODS

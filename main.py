@@ -515,7 +515,7 @@ async def export_csv():
     submissions = firebase_service.get_all_submissions()
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(['MSSV', 'Lớp', 'Thời gian', 'Điểm', 'Loại biểu đồ (50)', 'Nội dung (50)', 'Nhận xét'])
+    writer.writerow(['MSSV', 'Lớp', 'Thời gian', 'Điểm', 'SSIM (40)', 'Pixel (30)', 'Màu (30)', 'Nhận xét'])
     for s in submissions:
         bd = s.get('breakdown', {})
         writer.writerow([
@@ -523,8 +523,9 @@ async def export_csv():
             s.get('class_name', ''),
             s.get('timestamp', ''),
             s.get('score', ''),
-            bd.get('chart_type', ''),
-            bd.get('content', ''),
+            bd.get('structure', ''),
+            bd.get('pixel_match', ''),
+            bd.get('color_distribution', ''),
             s.get('feedback', '')
         ])
     output.seek(0)

@@ -2,8 +2,6 @@
 
 Hệ thống sử dụng AI (YOLO Classification) để so sánh ảnh bài thi sinh viên với ảnh chuẩn của giáo viên, từ đó tự động chấm điểm tương đồng.
 
-🔗 **Live Demo:** [https://yolo-dps.onrender.com](https://yolo-dps.onrender.com)
-
 ## 🚀 Tính năng chính
 
 - **YOLO Classification**: Nhận diện loại biểu đồ DSP (10 loại).

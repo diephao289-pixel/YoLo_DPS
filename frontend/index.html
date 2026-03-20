@@ -169,9 +169,13 @@
 
                         <div className="grid grid-cols-2 gap-6 items-center mb-6">
                             <div className="flex justify-center"><ScoreRing score={g.score} max={g.max_score || 100} size={140} /></div>
-                            <div className="space-y-4">
-                                <BreakdownBar label="Loại biểu đồ (YOLO)" value={bd.chart_type || 0} max={50} color="#38bdf8" />
-                                <BreakdownBar label="Nội dung (Histogram)" value={bd.content || 0} max={50} color="#818cf8" />
+                            <div className="space-y-3">
+                                <BreakdownBar label="Cấu trúc / Chu kỳ (SSIM)" value={bd.structure || 0} max={40} color="#38bdf8" />
+                                <BreakdownBar label="Số liệu (Pixel Match)" value={bd.pixel_match || 0} max={30} color="#818cf8" />
+                                <BreakdownBar label="Phân bố màu (Histogram)" value={bd.color_distribution || 0} max={30} color="#34d399" />
+                                {g.breakdown_detail?.type_matched === false && (
+                                    <p className="text-xs text-rose-400 font-bold mt-1">❌ Loại biểu đồ khác → 0 điểm</p>
+                                )}
                             </div>
                         </div>
 
@@ -591,14 +595,18 @@
                                                                     </div>
                                                                     <div className="p-3">
                                                                         <p className="text-xs font-bold text-slate-300 truncate mb-2" title={r.filename}>{r.filename}</p>
-                                                                        <div className="grid grid-cols-2 gap-2">
+                                                                        <div className="grid grid-cols-3 gap-1">
                                                                             <div>
-                                                                                <p className="text-[9px] text-slate-600 uppercase">YOLO</p>
-                                                                                <p className="text-xs font-black text-sky-400">{g?.breakdown?.chart_type || 0}<span className="text-slate-600">/50</span></p>
+                                                                                <p className="text-[9px] text-slate-600 uppercase">SSIM</p>
+                                                                                <p className="text-xs font-black text-sky-400">{g?.breakdown?.structure || 0}<span className="text-slate-600">/40</span></p>
                                                                             </div>
                                                                             <div>
-                                                                                <p className="text-[9px] text-slate-600 uppercase">Histogram</p>
-                                                                                <p className="text-xs font-black text-indigo-400">{g?.breakdown?.content || 0}<span className="text-slate-600">/50</span></p>
+                                                                                <p className="text-[9px] text-slate-600 uppercase">Pixel</p>
+                                                                                <p className="text-xs font-black text-indigo-400">{g?.breakdown?.pixel_match || 0}<span className="text-slate-600">/30</span></p>
+                                                                            </div>
+                                                                            <div>
+                                                                                <p className="text-[9px] text-slate-600 uppercase">Màu</p>
+                                                                                <p className="text-xs font-black text-emerald-400">{g?.breakdown?.color_distribution || 0}<span className="text-slate-600">/30</span></p>
                                                                             </div>
                                                                         </div>
                                                                         <p className="text-[10px] text-sky-400/60 mt-2 font-semibold">Nhấn xem chi tiết →</p>

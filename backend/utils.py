@@ -38,18 +38,30 @@ def generate_pdf_report(data, output_path):
     pdf.set_font('Arial', 'B', 12)
     pdf.cell(0, 10, 'Chi tiet tieu chi cham diem:', 0, 1)
     pdf.set_font('Arial', '', 11)
-    pdf.cell(0, 8, f"  - Loai bieu do (YOLO): {breakdown.get('chart_type', 0)} / 50", 0, 1)
-    pdf.cell(0, 8, f"  - Noi dung anh (Histogram): {breakdown.get('content', 0)} / 50", 0, 1)
 
+    # Loại biểu đồ
     comp = bd_detail.get('components', {})
     if comp:
         pdf.cell(0, 8, f"  - SV nhan dien: {comp.get('student_top', 'N/A')}", 0, 1)
         pdf.cell(0, 8, f"  - Chuan nhan dien: {comp.get('reference_top', 'N/A')}", 0, 1)
-        pdf.cell(0, 8, f"  - Ti le khop: {comp.get('ratio', 0)}%", 0, 1)
+        type_matched = bd_detail.get('type_matched', False)
+        pdf.cell(0, 8, f"  - Loai bieu do: {'KHOP' if type_matched else 'KHONG KHOP -> 0 diem'}", 0, 1)
 
-    avg_sim = bd_detail.get('avg_similarity')
-    if avg_sim is not None:
-        pdf.cell(0, 8, f"  - Tuong dong histogram: {avg_sim}%", 0, 1)
+    # Chi tiết điểm (chỉ hiển thị khi loại biểu đồ khớp)
+    if bd_detail.get('type_matched', False):
+        pdf.cell(0, 8, f"  - Cau truc / Chu ky (SSIM): {breakdown.get('structure', 0)} / 40", 0, 1)
+        pdf.cell(0, 8, f"  - So lieu (Pixel Match): {breakdown.get('pixel_match', 0)} / 30", 0, 1)
+        pdf.cell(0, 8, f"  - Phan bo mau (Histogram): {breakdown.get('color_distribution', 0)} / 30", 0, 1)
+
+        ssim_val = bd_detail.get('ssim')
+        if ssim_val is not None:
+            pdf.cell(0, 8, f"  - SSIM: {ssim_val}%", 0, 1)
+        pixel_val = bd_detail.get('pixel_match_pct')
+        if pixel_val is not None:
+            pdf.cell(0, 8, f"  - Pixel match: {pixel_val}%", 0, 1)
+        hist_val = bd_detail.get('histogram_similarity')
+        if hist_val is not None:
+            pdf.cell(0, 8, f"  - Histogram: {hist_val}%", 0, 1)
     pdf.ln(4)
 
     # ── YOLO detections ───────────────────────────────────────────────────────
