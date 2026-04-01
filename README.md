@@ -4,9 +4,11 @@ Hệ thống sử dụng AI (YOLO Classification) để so sánh ảnh bài thi 
 
 ## 🚀 Tính năng chính
 
-- **YOLO Classification**: Nhận diện loại biểu đồ DSP (10 loại).
+- **YOLO Classification**: Nhận diện loại biểu đồ DSP (26 loại).
 - **2-Image Comparison**: So sánh ảnh bài thi sinh viên vs ảnh chuẩn của giảng viên.
-- **Scoring 2 tiêu chí**: Loại biểu đồ (50đ) + Tương đồng histogram (50đ).
+- **Scoring 3 tiêu chí**: Cấu trúc SSIM (40đ) + Pixel Match (30đ) + Histogram (30đ).
+- **Anti-cheating**: Phát hiện ảnh trùng lặp bằng MD5 + pHash.
+- **Mobile Responsive**: Giao diện tối ưu cho mobile.
 - **Chấm hàng loạt**: Upload nhiều ảnh, chấm tự động cùng lúc.
 - **Web Dashboard**: Giao diện React/Tailwind cho sinh viên và admin.
 - **Quản lý lớp học**: Admin tạo lớp, upload ảnh chuẩn, quản lý sinh viên.
@@ -32,7 +34,7 @@ frontend/
   admin.html         ← Admin dashboard
   style.css          ← Dark theme CSS
 models/
-  best.pt            ← YOLO Classification model (10 classes)
+  best.pt            ← YOLO Classification model (26 classes)
 database/
   schema.json        ← Cấu trúc dữ liệu mẫu
 ```
@@ -75,12 +77,16 @@ Project đã có sẵn `render.yaml`, `Procfile`, `build.sh`.
 | `GET`    | `/student/submissions`  | Lịch sử chấm điểm của SV       |
 | `GET`    | `/admin/submissions`    | Tất cả bài nộp (Admin)         |
 | `GET`    | `/admin/export-csv`     | Xuất bảng điểm CSV             |
+| `GET`    | `/admin/cheating`       | DS bài nộp gian lận            |
+| `POST`   | `/admin/check-duplicates`| Quét trùng lặp theo lớp       |
 | `POST`   | `/generate-report`      | Tạo báo cáo PDF                |
 | `GET`    | `/docs`                 | Swagger API Documentation       |
 
-## 🏷️ Model Classes (10 loại biểu đồ DSP)
+## 🏷️ Model Classes (26 loại biểu đồ DSP)
 
-`crosscorrelation` · `discrete_signal` · `fft_magnitude` · `fourier_series` · `freq_spectrum` · `impulse_response` · `pole_zero` · `step_response` · `window_freq_response` · `window_function`
+**Gốc:** `crosscorrelation` · `discrete_signal` · `fft_magnitude` · `fourier_series` · `freq_spectrum` · `impulse_response` · `pole_zero` · `step_response` · `window_freq_response` · `window_function`
+
+**Mở rộng:** `autocorrelation` · `convolution` · `bode_plot` · `spectrogram` · `z_transform` · `nyquist_plot` · `phase_response` · `magnitude_response` · `dft_spectrum` · `idft_signal` · `lowpass_filter` · `highpass_filter` · `bandpass_filter` · `notch_filter` · `fir_coefficients` · `iir_coefficients`
 
 ## 🔧 Tech Stack
 
@@ -92,4 +98,4 @@ Project đã có sẵn `render.yaml`, `Procfile`, `build.sh`.
 
 ---
 
-**DSP AutoGrader** — YOLO Classification + Histogram Comparison
+**DSP AutoGrader** — YOLO Classification (26 DSP charts) + SSIM/NCC/Histogram + Anti-cheating

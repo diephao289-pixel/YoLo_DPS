@@ -5,15 +5,14 @@ import hashlib
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# Danh sách mở rộng các loại biểu đồ DSP (ngoài 10 class gốc trong model)
-# Khi model được retrain với thêm class, hệ thống tự động nhận diện
+# Danh sách 26 loại biểu đồ DSP mà model đã được train
 # ═══════════════════════════════════════════════════════════════════════════════
-EXTENDED_DSP_CLASSES = [
-    # 10 class gốc
+DSP_CLASSES = [
+    # Nhóm 1: Biểu đồ cơ bản
     'crosscorrelation', 'discrete_signal', 'fft_magnitude', 'fourier_series',
     'freq_spectrum', 'impulse_response', 'pole_zero', 'step_response',
     'window_freq_response', 'window_function',
-    # Class mở rộng — sẽ hoạt động khi model retrain
+    # Nhóm 2: Biểu đồ nâng cao
     'autocorrelation', 'convolution', 'bode_plot', 'spectrogram',
     'z_transform', 'nyquist_plot', 'phase_response', 'magnitude_response',
     'dft_spectrum', 'idft_signal', 'lowpass_filter', 'highpass_filter',
@@ -28,11 +27,11 @@ class DSPProcessor:
         self.model = YOLO(model_path)
         # Tự động lấy class names từ model (không hardcode)
         self.classes = list(self.model.names.values())
-        # Ghi nhận các class mở rộng nếu model đã retrain
-        self.supported_classes = list(set(self.classes + [c for c in EXTENDED_DSP_CLASSES if c in self.classes]))
+        # Xác nhận danh sách class hỗ trợ
+        self.supported_classes = list(set(self.classes + [c for c in DSP_CLASSES if c in self.classes]))
         print(f"[DSPProcessor] Model classes ({len(self.classes)}): {self.classes}")
-        if len(self.classes) > 26:
-            print(f"[DSPProcessor] Extended classes detected: {len(self.classes)} types")
+        if len(self.classes) != 26:
+            print(f"[DSPProcessor] WARNING: Expected 26 classes, got {len(self.classes)}")
 
     # ─────────────────────────────────────────────────────────────────────────
     # CORE: Phân tích và Chấm điểm chính
