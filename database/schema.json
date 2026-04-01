@@ -1,7 +1,8 @@
 {
     "submission_id": "550e8400-e29b-41d4-a716-446655440000",
     "student_id": "SV123456",
-    "timestamp": "2026-03-13T10:00:00Z",
+    "class_name": "Robot_Nhom01",
+    "timestamp": "2026-03-22T10:00:00Z",
     "student_image_url": "http://localhost:8080/uploads/student_example.jpg",
     "reference_image_url": "http://localhost:8080/uploads/reference_example.jpg",
     "student_detections": {
@@ -18,23 +19,34 @@
         "similarity": 78,
         "max_score": 100,
         "breakdown": {
-            "chart_type": 50,
-            "content": 28
+            "chart_type": 0,
+            "structure": 32,
+            "pixel_match": 22,
+            "color_distribution": 24
         },
         "breakdown_detail": {
+            "type_matched": true,
             "components": {
                 "student_top": "fft_magnitude",
                 "reference_top": "fft_magnitude",
-                "student_top3": { "fft_magnitude": 57.0, "fourier_series": 18.0, "discrete_signal": 13.0 },
-                "ref_top3": { "fft_magnitude": 91.0, "freq_spectrum": 6.0 },
-                "matched": 1,
-                "ref_count": 1,
-                "ratio": 100.0
+                "student_conf": 57.0,
+                "ref_conf": 91.0
             },
-            "avg_similarity": 56.2
+            "ssim": 80.2,
+            "ncc": 72.5,
+            "edge_similarity": 68.3,
+            "pixel_match_pct": 70.4,
+            "histogram_similarity": 79.8
         },
-        "feedback": "✅ Loại biểu đồ: Khớp hoàn toàn — 'fft_magnitude' (57.0%). | ⚠️ Nội dung ảnh: Tương đồng 56.2% — có sai lệch."
+        "feedback": "✅ Loại biểu đồ: Khớp — 'fft_magnitude'. | ⚠️ Cấu trúc: Tương đối giống 80.2%."
     },
+    "anti_cheating": {
+        "is_duplicate": false,
+        "duplicate_type": null,
+        "matched_submissions": []
+    },
+    "cheating_flag": false,
+    "cheating_detail": null,
     "_model_classes": [
         "crosscorrelation",
         "discrete_signal",
@@ -46,5 +58,19 @@
         "step_response",
         "window_freq_response",
         "window_function"
-    ]
+    ],
+    "_extended_classes": [
+        "autocorrelation", "convolution", "bode_plot", "spectrogram",
+        "z_transform", "nyquist_plot", "phase_response", "magnitude_response",
+        "dft_spectrum", "idft_signal", "lowpass_filter", "highpass_filter",
+        "bandpass_filter", "notch_filter", "fir_coefficients", "iir_coefficients"
+    ],
+    "_image_fingerprint_schema": {
+        "submission_id": "string",
+        "student_id": "string",
+        "class_name": "string",
+        "file_hash": "md5_hex_string",
+        "phash": "perceptual_hash_hex_string",
+        "created_at": "datetime"
+    }
 }

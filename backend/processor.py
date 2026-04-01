@@ -1,6 +1,24 @@
 ﻿import cv2
 import numpy as np
 import os
+import hashlib
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Danh sách mở rộng các loại biểu đồ DSP (ngoài 10 class gốc trong model)
+# Khi model được retrain với thêm class, hệ thống tự động nhận diện
+# ═══════════════════════════════════════════════════════════════════════════════
+EXTENDED_DSP_CLASSES = [
+    # 10 class gốc
+    'crosscorrelation', 'discrete_signal', 'fft_magnitude', 'fourier_series',
+    'freq_spectrum', 'impulse_response', 'pole_zero', 'step_response',
+    'window_freq_response', 'window_function',
+    # Class mở rộng — sẽ hoạt động khi model retrain
+    'autocorrelation', 'convolution', 'bode_plot', 'spectrogram',
+    'z_transform', 'nyquist_plot', 'phase_response', 'magnitude_response',
+    'dft_spectrum', 'idft_signal', 'lowpass_filter', 'highpass_filter',
+    'bandpass_filter', 'notch_filter', 'fir_coefficients', 'iir_coefficients',
+]
 
 
 class DSPProcessor:
@@ -10,7 +28,11 @@ class DSPProcessor:
         self.model = YOLO(model_path)
         # Tự động lấy class names từ model (không hardcode)
         self.classes = list(self.model.names.values())
-        print(f"[DSPProcessor] Model classes: {self.classes}")
+        # Ghi nhận các class mở rộng nếu model đã retrain
+        self.supported_classes = list(set(self.classes + [c for c in EXTENDED_DSP_CLASSES if c in self.classes]))
+        print(f"[DSPProcessor] Model classes ({len(self.classes)}): {self.classes}")
+        if len(self.classes) > 26:
+            print(f"[DSPProcessor] Extended classes detected: {len(self.classes)} types")
 
     # ─────────────────────────────────────────────────────────────────────────
     # CORE: Phân tích và Chấm điểm chính
@@ -310,3 +332,135 @@ class DSPProcessor:
         if std_noise == 0:
             return 100.0
         return round(float(20 * np.log10(mean_signal / std_noise)), 2)
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # ANTI-CHEATING: Phát hiện ảnh trùng lặp / copy
+    # ─────────────────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def compute_file_hash(file_path):
+        """
+        Tính MD5 hash của file gốc (byte-level).
+        2 file giống hệt byte-by-byte sẽ có cùng hash.
+        """
+        h = hashlib.md5()
+        with open(file_path, 'rb') as f:
+            for chunk in iter(lambda: f.read(8192), b''):
+                h.update(chunk)
+        return h.hexdigest()
+
+    @staticmethod
+    def compute_phash(image_path, hash_size=16):
+        """
+        Tính Perceptual Hash (pHash) của ảnh.
+        Phát hiện ảnh giống nhau về mặt nội dung (kể cả resize, nén, crop nhẹ).
+        Trả về chuỗi hex.
+        """
+        img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            return None
+        # Resize nhỏ + DCT
+        resized = cv2.resize(img, (hash_size * 4, hash_size * 4), interpolation=cv2.INTER_AREA)
+        resized = np.float32(resized)
+        dct = cv2.dct(resized)
+        # Lấy top-left block (low frequency)
+        dct_low = dct[:hash_size, :hash_size]
+        # Median threshold
+        median = np.median(dct_low)
+        bits = (dct_low > median).flatten()
+        # Convert to hex string
+        hash_int = 0
+        for bit in bits:
+            hash_int = (hash_int << 1) | int(bit)
+        hex_len = (hash_size * hash_size) // 4
+        return format(hash_int, f'0{hex_len}x')
+
+    @staticmethod
+    def hamming_distance(hash1, hash2):
+        """
+        Tính khoảng cách Hamming giữa 2 pHash (số bit khác nhau).
+        Càng nhỏ = càng giống. 0 = giống hệt.
+        """
+        if not hash1 or not hash2 or len(hash1) != len(hash2):
+            return float('inf')
+        val1 = int(hash1, 16)
+        val2 = int(hash2, 16)
+        xor = val1 ^ val2
+        return bin(xor).count('1')
+
+    def check_duplicate(self, image_path, existing_hashes, threshold=10):
+        """
+        Kiểm tra ảnh có trùng lặp với các ảnh đã nộp không.
+
+        Args:
+            image_path: Đường dẫn ảnh cần kiểm tra
+            existing_hashes: List[dict] — [{"submission_id": ..., "student_id": ..., "file_hash": ..., "phash": ...}]
+            threshold: Ngưỡng Hamming distance (mặc định 10 — ảnh rất giống)
+
+        Returns:
+            dict với:
+              - is_duplicate: bool
+              - duplicate_type: "exact" | "similar" | None
+              - matched_submissions: list các bài nộp trùng
+              - file_hash: MD5 hash của file
+              - phash: Perceptual hash của ảnh
+        """
+        file_hash = self.compute_file_hash(image_path)
+        phash = self.compute_phash(image_path)
+
+        result = {
+            'is_duplicate': False,
+            'duplicate_type': None,
+            'matched_submissions': [],
+            'file_hash': file_hash,
+            'phash': phash,
+            'similarity_scores': []
+        }
+
+        for existing in existing_hashes:
+            # Kiểm tra trùng chính xác (byte-level)
+            if existing.get('file_hash') == file_hash:
+                result['is_duplicate'] = True
+                result['duplicate_type'] = 'exact'
+                result['matched_submissions'].append({
+                    'submission_id': existing.get('submission_id', ''),
+                    'student_id': existing.get('student_id', ''),
+                    'match_type': 'exact',
+                    'similarity': 100.0
+                })
+                continue
+
+            # Kiểm tra tương tự (perceptual hash)
+            existing_phash = existing.get('phash')
+            if phash and existing_phash:
+                distance = self.hamming_distance(phash, existing_phash)
+                total_bits = len(phash) * 4  # mỗi hex char = 4 bits
+                similarity = round((1 - distance / total_bits) * 100, 1)
+
+                if distance <= threshold:
+                    result['is_duplicate'] = True
+                    if result['duplicate_type'] != 'exact':
+                        result['duplicate_type'] = 'similar'
+                    result['matched_submissions'].append({
+                        'submission_id': existing.get('submission_id', ''),
+                        'student_id': existing.get('student_id', ''),
+                        'match_type': 'similar',
+                        'hamming_distance': distance,
+                        'similarity': similarity
+                    })
+                result['similarity_scores'].append({
+                    'student_id': existing.get('student_id', ''),
+                    'similarity': similarity
+                })
+
+        return result
+
+    def compute_image_fingerprint(self, image_path):
+        """
+        Tính toán fingerprint tổng hợp cho ảnh (dùng để lưu Firestore).
+        Trả về dict gồm file_hash + phash.
+        """
+        return {
+            'file_hash': self.compute_file_hash(image_path),
+            'phash': self.compute_phash(image_path)
+        }

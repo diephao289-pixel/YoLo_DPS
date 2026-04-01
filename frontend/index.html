@@ -190,6 +190,20 @@
                             </div>
                         </div>
 
+                        {result.data?.anti_cheating?.is_duplicate && (
+                            <div className="p-4 bg-rose-500/10 border border-rose-500/30 rounded-xl mb-4">
+                                <h4 className="text-xs font-black text-rose-400 uppercase tracking-widest mb-2">⚠️ CẢNH BÁO GIAN LẬN</h4>
+                                <p className="text-rose-300 text-sm mb-2">
+                                    Phát hiện ảnh <strong>{result.data.anti_cheating.duplicate_type === 'exact' ? 'giống hệt (copy)' : 'tương tự'}</strong> với bài nộp khác!
+                                </p>
+                                {result.data.anti_cheating.matched_submissions?.map((m, mi) => (
+                                    <div key={mi} className="text-xs text-rose-400/80 mb-1">
+                                        • Trùng với SV: <strong>{m.student_id}</strong> — Độ giống: {m.similarity}%
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
                         <div className="p-4 bg-indigo-500/10 border border-indigo-500/20 rounded-xl">
                             <h4 className="text-xs font-black text-indigo-400 uppercase tracking-widest mb-2">Nhận xét AI</h4>
                             <p className="text-slate-300 text-sm leading-relaxed">{g.feedback}</p>
@@ -335,7 +349,6 @@
                 } catch (err) {
                     setHistoryDetail(sub); // fallback: dùng data có sẵn
                 }
-            };
             };
 
             const handleProfileSaved = (formData) => {
@@ -639,6 +652,11 @@
                                                                         <div className="absolute top-2 left-2 px-2 py-1 bg-black/70 rounded-lg text-[10px] text-slate-300 font-bold">#{idx + 1}</div>
                                                                         <div className={`absolute top-2 right-2 px-3 py-1 bg-black/70 rounded-lg text-lg font-black ${scoreColor}`}>{score}</div>
                                                                         {score === 0 && <div className="absolute bottom-2 left-2 px-2 py-1 bg-rose-600/90 rounded-lg text-[10px] text-white font-black">❌ KHÔNG ĐẠT</div>}
+                                                                        {r.data?.anti_cheating?.is_duplicate && (
+                                                                            <div className={`absolute bottom-2 right-2 cheating-badge ${r.data.anti_cheating.duplicate_type === 'exact' ? 'exact' : 'similar'}`}>
+                                                                                ⚠️ {r.data.anti_cheating.duplicate_type === 'exact' ? 'GIỐNG HỆT' : 'TƯƠNG TỰ'}
+                                                                            </div>
+                                                                        )}
                                                                     </div>
                                                                     <div className="p-3">
                                                                         <p className="text-xs font-bold text-slate-300 truncate mb-2" title={r.filename}>{r.filename}</p>

@@ -1,5 +1,6 @@
 import firebase_admin
 from firebase_admin import credentials, firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 import os
 import hashlib
 import secrets
@@ -61,7 +62,7 @@ class FirebaseService:
         if not self.enabled:
             return
         try:
-            admins = list(self.db.collection('users').where('role', '==', 'admin').limit(1).stream())
+            admins = list(self.db.collection('users').where(filter=FieldFilter('role', '==', 'admin')).limit(1).stream())
             if not admins:
                 self.db.collection('users').document().set({
                     'mssv': 'admin',
@@ -86,10 +87,10 @@ class FirebaseService:
     def register_user(self, mssv, email, password, name, class_name=''):
         if not self.enabled:
             return {'error': 'Firebase chưa kết nối'}
-        existing = list(self.db.collection('users').where('mssv', '==', mssv).limit(1).stream())
+        existing = list(self.db.collection('users').where(filter=FieldFilter('mssv', '==', mssv)).limit(1).stream())
         if existing:
             return {'error': 'MSSV đã tồn tại trong hệ thống'}
-        existing_email = list(self.db.collection('users').where('email', '==', email).limit(1).stream())
+        existing_email = list(self.db.collection('users').where(filter=FieldFilter('email', '==', email)).limit(1).stream())
         if existing_email:
             return {'error': 'Email đã được sử dụng'}
         try:
@@ -113,10 +114,10 @@ class FirebaseService:
         """Đăng ký tài khoản admin (giảng viên)."""
         if not self.enabled:
             return {'error': 'Firebase chưa kết nối'}
-        existing = list(self.db.collection('users').where('mssv', '==', msgv).limit(1).stream())
+        existing = list(self.db.collection('users').where(filter=FieldFilter('mssv', '==', msgv)).limit(1).stream())
         if existing:
             return {'error': 'Mã số giáo viên đã tồn tại trong hệ thống'}
-        existing_email = list(self.db.collection('users').where('email', '==', email).limit(1).stream())
+        existing_email = list(self.db.collection('users').where(filter=FieldFilter('email', '==', email)).limit(1).stream())
         if existing_email:
             return {'error': 'Email đã được sử dụng'}
         try:
@@ -141,7 +142,7 @@ class FirebaseService:
         if not self.enabled:
             return {'error': 'Firebase chưa kết nối'}
         try:
-            docs = list(self.db.collection('users').where('mssv', '==', mssv).limit(1).stream())
+            docs = list(self.db.collection('users').where(filter=FieldFilter('mssv', '==', mssv)).limit(1).stream())
             if not docs:
                 return {'error': 'MSSV không tồn tại'}
             user_data = docs[0].to_dict()
@@ -186,7 +187,7 @@ class FirebaseService:
             if session.get('expires_at') and session['expires_at'].replace(tzinfo=None) < datetime.now():
                 self.db.collection('sessions').document(token).delete()
                 return None
-            user_docs = list(self.db.collection('users').where('mssv', '==', session['mssv']).limit(1).stream())
+            user_docs = list(self.db.collection('users').where(filter=FieldFilter('mssv', '==', session['mssv'])).limit(1).stream())
             if not user_docs:
                 return None
             user = user_docs[0].to_dict()
@@ -209,7 +210,7 @@ class FirebaseService:
         if not self.enabled:
             return {'error': 'Firebase chưa kết nối'}
         try:
-            users = list(self.db.collection('users').where('email', '==', email).limit(1).stream())
+            users = list(self.db.collection('users').where(filter=FieldFilter('email', '==', email)).limit(1).stream())
             if not users:
                 return {'error': 'Email không tồn tại trong hệ thống'}
             otp = ''.join(random.choices(string.digits, k=6))
@@ -238,7 +239,7 @@ class FirebaseService:
                 return {'error': 'OTP đã hết hạn'}
             if otp_data.get('otp') != otp:
                 return {'error': 'OTP không chính xác'}
-            users = list(self.db.collection('users').where('email', '==', email).limit(1).stream())
+            users = list(self.db.collection('users').where(filter=FieldFilter('email', '==', email)).limit(1).stream())
             if not users:
                 return {'error': 'Không tìm thấy tài khoản'}
             self.db.collection('users').document(users[0].id).update({
@@ -265,7 +266,7 @@ class FirebaseService:
         if not self.enabled:
             return {'error': 'Firebase chưa kết nối'}
         try:
-            existing = list(self.db.collection('classes').where('name', '==', class_name).limit(1).stream())
+            existing = list(self.db.collection('classes').where(filter=FieldFilter('name', '==', class_name)).limit(1).stream())
             if existing:
                 return {'error': 'Tên lớp đã tồn tại'}
             doc_ref = self.db.collection('classes').document()
@@ -342,9 +343,9 @@ class FirebaseService:
         if not self.enabled:
             return []
         try:
-            query = self.db.collection('users').where('role', '==', 'student')
+            query = self.db.collection('users').where(filter=FieldFilter('role', '==', 'student'))
             if class_name:
-                query = query.where('class_name', '==', class_name)
+                query = query.where(filter=FieldFilter('class_name', '==', class_name))
             docs = query.stream()
             results = []
             for doc in docs:
@@ -500,7 +501,7 @@ class FirebaseService:
         if not self.enabled:
             return []
         try:
-            query = self.db.collection('submissions').where('student_id', '==', mssv).order_by('timestamp', direction=firestore.Query.DESCENDING)
+            query = self.db.collection('submissions').where(filter=FieldFilter('student_id', '==', mssv)).order_by('timestamp', direction=firestore.Query.DESCENDING)
             docs = query.stream()
             results = []
             for doc in docs:
@@ -517,6 +518,80 @@ class FirebaseService:
             return results
         except Exception as e:
             print(f"Error get_student_submissions: {e}")
+            return []
+
+    # ═══════════════════════════════════════════════════════════════════════════
+    # ANTI-CHEATING: Lưu & truy vấn fingerprint ảnh
+    # ═══════════════════════════════════════════════════════════════════════════
+
+    def save_image_fingerprint(self, submission_id, student_id, class_name, file_hash, phash):
+        """Lưu fingerprint ảnh vào collection riêng để tra cứu nhanh."""
+        if not self.enabled:
+            return
+        try:
+            self.db.collection('image_fingerprints').document(submission_id).set({
+                'submission_id': submission_id,
+                'student_id': student_id,
+                'class_name': class_name,
+                'file_hash': file_hash,
+                'phash': phash,
+                'created_at': datetime.now()
+            })
+        except Exception as e:
+            print(f"[AntiCheat] Error saving fingerprint: {e}")
+
+    def get_class_fingerprints(self, class_name, exclude_student=None):
+        """Lấy tất cả fingerprint của 1 lớp (để so sánh trùng lặp)."""
+        if not self.enabled:
+            return []
+        try:
+            query = self.db.collection('image_fingerprints').where(filter=FieldFilter('class_name', '==', class_name))
+            docs = query.stream()
+            results = []
+            for doc in docs:
+                data = doc.to_dict()
+                if exclude_student and data.get('student_id') == exclude_student:
+                    continue
+                results.append(data)
+            return results
+        except Exception as e:
+            print(f"[AntiCheat] Error getting fingerprints: {e}")
+            return []
+
+    def save_cheating_flag(self, submission_id, cheating_data):
+        """Đánh dấu bài nộp có dấu hiệu gian lận."""
+        if not self.enabled:
+            return
+        try:
+            self.db.collection('submissions').document(submission_id).update({
+                'cheating_flag': True,
+                'cheating_detail': cheating_data
+            })
+        except Exception as e:
+            print(f"[AntiCheat] Error saving cheating flag: {e}")
+
+    def get_cheating_submissions(self, class_name=None):
+        """Lấy danh sách bài nộp bị đánh dấu gian lận."""
+        if not self.enabled:
+            return []
+        try:
+            query = self.db.collection('submissions').where(filter=FieldFilter('cheating_flag', '==', True))
+            docs = query.stream()
+            results = []
+            for doc in docs:
+                data = doc.to_dict()
+                data['id'] = doc.id
+                if class_name and data.get('class_name') != class_name:
+                    continue
+                if 'timestamp' in data and data['timestamp']:
+                    try:
+                        data['timestamp'] = data['timestamp'].isoformat()
+                    except:
+                        data['timestamp'] = str(data['timestamp'])
+                results.append(data)
+            return results
+        except Exception as e:
+            print(f"[AntiCheat] Error getting cheating subs: {e}")
             return []
 
 

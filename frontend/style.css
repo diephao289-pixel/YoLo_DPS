@@ -156,3 +156,226 @@ body::after {
     border-radius: 0.75rem;
     margin-bottom: 0.75rem;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MOBILE RESPONSIVE
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Global Mobile Adjustments ───────────────────────────────────────────── */
+@media (max-width: 768px) {
+    body {
+        font-size: 14px;
+    }
+
+    body::before,
+    body::after {
+        width: 60%;
+        height: 30%;
+        filter: blur(40px);
+    }
+
+    .card {
+        border-radius: 1rem;
+        padding: 1rem;
+    }
+
+    .glass {
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+    }
+
+    .btn-primary {
+        padding: 0.625rem 1.25rem;
+        border-radius: 0.75rem;
+        font-size: 0.875rem;
+    }
+
+    .score-badge {
+        width: 64px;
+        height: 64px;
+        font-size: 1.25rem;
+    }
+
+    /* Modal responsive */
+    .modal-overlay {
+        align-items: flex-end;
+        padding: 0;
+    }
+
+    .modal-content {
+        max-width: 100% !important;
+        width: 100% !important;
+        border-radius: 20px 20px 0 0 !important;
+        max-height: 85vh !important;
+        padding: 20px !important;
+    }
+}
+
+/* ── Header responsive ───────────────────────────────────────────────────── */
+@media (max-width: 640px) {
+    .gradient-text {
+        font-size: 1.25rem !important;
+    }
+}
+
+/* ── Table responsive — horizontal scroll ────────────────────────────────── */
+@media (max-width: 768px) {
+    table {
+        display: block;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        white-space: nowrap;
+    }
+
+    table thead {
+        font-size: 0.65rem;
+    }
+
+    table tbody {
+        font-size: 0.75rem;
+    }
+
+    table th,
+    table td {
+        padding: 0.5rem 0.375rem !important;
+    }
+}
+
+/* ── File Grid responsive ────────────────────────────────────────────────── */
+@media (max-width: 640px) {
+    .file-grid {
+        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)) !important;
+        gap: 8px !important;
+    }
+
+    .file-card .file-idx {
+        font-size: 8px !important;
+        padding: 1px 6px !important;
+    }
+
+    .file-card .remove-btn {
+        width: 20px !important;
+        height: 20px !important;
+        font-size: 11px !important;
+        opacity: 1 !important;
+    }
+}
+
+/* ── Result Cards responsive ─────────────────────────────────────────────── */
+@media (max-width: 640px) {
+    .result-card {
+        border-radius: 12px !important;
+    }
+
+    .result-card .relative.h-36 {
+        height: 120px !important;
+    }
+}
+
+/* ── Sidebar collapse on very small screens ──────────────────────────────── */
+@media (max-width: 1024px) {
+    .lg\:col-span-3 {
+        order: 2;
+    }
+
+    .lg\:col-span-9 {
+        order: 1;
+    }
+}
+
+/* ── Progress bar ────────────────────────────────────────────────────────── */
+@media (max-width: 640px) {
+    .progress-bar {
+        height: 4px;
+    }
+}
+
+/* ── Dropdown / Select ───────────────────────────────────────────────────── */
+@media (max-width: 640px) {
+    select {
+        font-size: 0.8125rem;
+        padding: 0.5rem 0.75rem;
+    }
+}
+
+/* ── Admin Tabs responsive ───────────────────────────────────────────────── */
+@media (max-width: 640px) {
+    .tab-active,
+    .tab-inactive {
+        font-size: 0.7rem !important;
+        padding: 0.5rem 0.75rem !important;
+    }
+}
+
+/* ── Anti-cheating badges ────────────────────────────────────────────────── */
+.cheating-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.cheating-badge.exact {
+    background: rgba(239, 68, 68, 0.15);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.cheating-badge.similar {
+    background: rgba(251, 191, 36, 0.15);
+    color: #fbbf24;
+    border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.cheating-badge.clean {
+    background: rgba(52, 211, 153, 0.1);
+    color: #34d399;
+    border: 1px solid rgba(52, 211, 153, 0.2);
+}
+
+/* ── Touch-friendly spacing ──────────────────────────────────────────────── */
+@media (max-width: 768px) {
+    button,
+    a,
+    input[type="checkbox"] {
+        min-height: 36px;
+        min-width: 36px;
+    }
+
+    input[type="text"],
+    input[type="email"],
+    input[type="password"],
+    select,
+    textarea {
+        font-size: 16px !important; /* Ngăn iOS zoom vào input */
+    }
+}
+
+/* ── Safe area insets cho notch phones ────────────────────────────────────── */
+@supports (padding: env(safe-area-inset-bottom)) {
+    .modal-content {
+        padding-bottom: calc(20px + env(safe-area-inset-bottom)) !important;
+    }
+
+    footer {
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+}
+
+/* ── Landscape mobile ────────────────────────────────────────────────────── */
+@media (max-height: 500px) and (orientation: landscape) {
+    .modal-content {
+        max-height: 95vh !important;
+    }
+
+    .score-badge {
+        width: 56px;
+        height: 56px;
+        font-size: 1rem;
+    }
+}

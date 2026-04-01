@@ -78,5 +78,17 @@ def generate_pdf_report(data, output_path):
     for cls, conf in sorted(ref_dets.items(), key=lambda x: x[1], reverse=True):
         pdf.cell(0, 7, f"  {cls}: {conf*100:.1f}%", 0, 1)
 
+    # ── Anti-cheating info ────────────────────────────────────────────────────
+    anti_cheat = data.get('anti_cheating', {})
+    if anti_cheat.get('is_duplicate'):
+        pdf.ln(4)
+        pdf.set_font('Arial', 'B', 12)
+        pdf.cell(0, 10, 'CANH BAO GIAN LAN:', 0, 1)
+        pdf.set_font('Arial', '', 11)
+        dup_type = 'COPY CHINH XAC' if anti_cheat.get('duplicate_type') == 'exact' else 'ANH TUONG TU'
+        pdf.cell(0, 8, f"  Loai: {dup_type}", 0, 1)
+        for match in anti_cheat.get('matched_submissions', []):
+            pdf.cell(0, 7, f"  - Trung voi SV: {match.get('student_id', 'N/A')} (Do giong: {match.get('similarity', 0)}%)", 0, 1)
+
     pdf.output(output_path)
     return output_path

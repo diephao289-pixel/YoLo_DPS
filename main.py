@@ -343,6 +343,24 @@ async def grade_submission(
         user = get_current_user(authorization) if authorization else None
         mssv = user['mssv'] if user else student_id
 
+        # ── Anti-cheating: kiểm tra ảnh trùng lặp ──
+        anti_cheat = {'is_duplicate': False, 'duplicate_type': None}
+        if firebase_service.enabled and class_name:
+            try:
+                fingerprint = get_processor().compute_image_fingerprint(student_path)
+                existing_fps = firebase_service.get_class_fingerprints(class_name, exclude_student=mssv)
+                anti_cheat = get_processor().check_duplicate(student_path, existing_fps)
+                result['anti_cheating'] = {
+                    'is_duplicate': anti_cheat['is_duplicate'],
+                    'duplicate_type': anti_cheat.get('duplicate_type'),
+                    'matched_submissions': anti_cheat.get('matched_submissions', []),
+                }
+                if anti_cheat['is_duplicate']:
+                    result['grading']['feedback'] += f" | ⚠️ CẢNH BÁO: Phát hiện ảnh {'giống hệt' if anti_cheat['duplicate_type'] == 'exact' else 'tương tự'} với bài nộp khác!"
+            except Exception as ac_err:
+                print(f"[AntiCheat] Error: {ac_err}")
+                anti_cheat = {'is_duplicate': False}
+
         if firebase_service.enabled:
             submission_id = firebase_service.save_result(mssv, {
                 'score': result['grading']['score'],
@@ -359,6 +377,20 @@ async def grade_submission(
                 'class_name': class_name
             })
             result['submission_id'] = submission_id
+
+            # Lưu fingerprint & đánh dấu gian lận nếu có
+            if submission_id:
+                firebase_service.save_image_fingerprint(
+                    submission_id, mssv, class_name,
+                    anti_cheat.get('file_hash', ''),
+                    anti_cheat.get('phash', '')
+                )
+                if anti_cheat.get('is_duplicate'):
+                    firebase_service.save_cheating_flag(submission_id, {
+                        'type': anti_cheat['duplicate_type'],
+                        'matches': anti_cheat.get('matched_submissions', []),
+                        'detected_at': datetime.now().isoformat()
+                    })
 
         return result
     except Exception as e:
@@ -402,6 +434,22 @@ async def grade_batch(
             result['reference_image_url'] = f"{BASE_URL}/uploads/{ref_filename}"
             result['original_filename'] = sf.filename
 
+            # ── Anti-cheating cho batch ──
+            anti_cheat = {'is_duplicate': False}
+            if firebase_service.enabled and class_name:
+                try:
+                    existing_fps = firebase_service.get_class_fingerprints(class_name, exclude_student=mssv)
+                    anti_cheat = get_processor().check_duplicate(student_path, existing_fps)
+                    result['anti_cheating'] = {
+                        'is_duplicate': anti_cheat['is_duplicate'],
+                        'duplicate_type': anti_cheat.get('duplicate_type'),
+                        'matched_submissions': anti_cheat.get('matched_submissions', []),
+                    }
+                    if anti_cheat['is_duplicate']:
+                        result['grading']['feedback'] += f" | ⚠️ CẢNH BÁO: Phát hiện ảnh {'giống hệt' if anti_cheat['duplicate_type'] == 'exact' else 'tương tự'} với bài nộp khác!"
+                except Exception as ac_err:
+                    print(f"[AntiCheat-Batch] Error: {ac_err}")
+
             if firebase_service.enabled:
                 submission_id = firebase_service.save_result(mssv, {
                     'score': result['grading']['score'],
@@ -418,6 +466,20 @@ async def grade_batch(
                     'class_name': class_name
                 })
                 result['submission_id'] = submission_id
+
+                # Lưu fingerprint & đánh dấu gian lận nếu có
+                if submission_id:
+                    firebase_service.save_image_fingerprint(
+                        submission_id, mssv, class_name,
+                        anti_cheat.get('file_hash', ''),
+                        anti_cheat.get('phash', '')
+                    )
+                    if anti_cheat.get('is_duplicate'):
+                        firebase_service.save_cheating_flag(submission_id, {
+                            'type': anti_cheat['duplicate_type'],
+                            'matches': anti_cheat.get('matched_submissions', []),
+                            'detected_at': datetime.now().isoformat()
+                        })
 
             results.append({'status': 'ok', 'filename': sf.filename, 'data': result})
         except Exception as e:
@@ -545,15 +607,17 @@ async def delete_submissions_bulk(data: dict, authorization: Optional[str] = Hea
 
 
 @app.get("/admin/export-csv", summary="Xuất bảng điểm CSV")
-async def export_csv():
+async def export_csv(authorization: Optional[str] = Header(None)):
+    require_admin(authorization)
     import io, csv
     from fastapi.responses import StreamingResponse
     submissions = firebase_service.get_all_submissions()
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(['MSSV', 'Lớp', 'Thời gian', 'Điểm', 'SSIM (40)', 'Pixel (30)', 'Màu (30)', 'Nhận xét'])
+    writer.writerow(['MSSV', 'Lớp', 'Thời gian', 'Điểm', 'SSIM (40)', 'Pixel (30)', 'Màu (30)', 'Gian lận', 'Nhận xét'])
     for s in submissions:
         bd = s.get('breakdown', {})
+        cheat = '⚠️ CÓ' if s.get('cheating_flag') else ''
         writer.writerow([
             s.get('student_id', ''),
             s.get('class_name', ''),
@@ -562,6 +626,7 @@ async def export_csv():
             bd.get('structure', ''),
             bd.get('pixel_match', ''),
             bd.get('color_distribution', ''),
+            cheat,
             s.get('feedback', '')
         ])
     output.seek(0)
@@ -570,6 +635,77 @@ async def export_csv():
         media_type='text/csv',
         headers={'Content-Disposition': 'attachment; filename="bang_diem_DSP.csv"'}
     )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# ANTI-CHEATING (Admin)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+@app.get("/admin/cheating", summary="Lấy danh sách bài nộp bị đánh dấu gian lận")
+async def get_cheating_submissions(class_name: Optional[str] = None, authorization: Optional[str] = Header(None)):
+    require_admin(authorization)
+    return firebase_service.get_cheating_submissions(class_name)
+
+
+@app.post("/admin/check-duplicates", summary="Quét trùng lặp cho 1 lớp")
+async def check_class_duplicates(data: dict, authorization: Optional[str] = Header(None)):
+    """Quét tất cả bài nộp trong lớp để tìm ảnh trùng lặp giữa các sinh viên."""
+    require_admin(authorization)
+    class_name = data.get('class_name', '').strip()
+    if not class_name:
+        raise HTTPException(status_code=400, detail="Thiếu tên lớp")
+
+    fingerprints = firebase_service.get_class_fingerprints(class_name)
+    if len(fingerprints) < 2:
+        return {'duplicates': [], 'total_checked': len(fingerprints), 'message': 'Không đủ bài nộp để so sánh'}
+
+    duplicates = []
+    checked_pairs = set()
+
+    for i, fp1 in enumerate(fingerprints):
+        for j, fp2 in enumerate(fingerprints):
+            if i >= j:
+                continue
+            pair_key = tuple(sorted([fp1.get('submission_id', ''), fp2.get('submission_id', '')]))
+            if pair_key in checked_pairs:
+                continue
+            checked_pairs.add(pair_key)
+
+            # So sánh file hash (exact copy)
+            if fp1.get('file_hash') and fp1['file_hash'] == fp2.get('file_hash'):
+                duplicates.append({
+                    'type': 'exact',
+                    'student_1': fp1.get('student_id'),
+                    'student_2': fp2.get('student_id'),
+                    'submission_1': fp1.get('submission_id'),
+                    'submission_2': fp2.get('submission_id'),
+                    'similarity': 100.0
+                })
+                continue
+
+            # So sánh perceptual hash
+            if fp1.get('phash') and fp2.get('phash'):
+                from processor import DSPProcessor
+                distance = DSPProcessor.hamming_distance(fp1['phash'], fp2['phash'])
+                total_bits = len(fp1['phash']) * 4
+                similarity = round((1 - distance / total_bits) * 100, 1)
+                if distance <= 10:
+                    duplicates.append({
+                        'type': 'similar',
+                        'student_1': fp1.get('student_id'),
+                        'student_2': fp2.get('student_id'),
+                        'submission_1': fp1.get('submission_id'),
+                        'submission_2': fp2.get('submission_id'),
+                        'similarity': similarity,
+                        'hamming_distance': distance
+                    })
+
+    return {
+        'duplicates': duplicates,
+        'total_checked': len(fingerprints),
+        'total_pairs': len(checked_pairs),
+        'total_duplicates': len(duplicates)
+    }
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
