@@ -52,14 +52,24 @@
                 load();
             };
 
-            const handleUploadRef = async (classId, file) => {
+            const handleUploadRef = async (classId, files) => {
+                if (!files || files.length === 0) return;
                 setUploadingId(classId);
                 const fd = new FormData();
-                fd.append('reference_file', file);
+                for (const f of files) fd.append('reference_files', f);
+                fd.append('replace', 'false'); // APPEND mode
                 await fetch(`${API}/admin/classes/${classId}/reference`, {
                     method: 'POST', headers: authHeadersNoJSON(), body: fd
                 });
                 setUploadingId(null); load();
+            };
+
+            const handleDeleteRef = async (classId, refIndex, refName) => {
+                if (!confirm(`Xóa ảnh chuẩn "${refName || '#' + (refIndex + 1)}"?`)) return;
+                await fetch(`${API}/admin/classes/${classId}/reference/${refIndex}`, {
+                    method: 'DELETE', headers: authHeadersNoJSON()
+                });
+                load();
             };
 
             return (
@@ -96,22 +106,43 @@
                                         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                     </button>
                                 </div>
-                                {/* Ảnh chuẩn */}
-                                {c.reference_image_url ? (
-                                    <div>
-                                        <p className="text-[10px] text-emerald-400 font-bold uppercase mb-1">✅ Ảnh chuẩn</p>
-                                        <img src={c.reference_image_url} alt="ref" className="w-full max-h-32 object-contain rounded-xl border border-white/5 bg-slate-950" />
-                                    </div>
-                                ) : (
-                                    <p className="text-xs text-amber-400">⚠️ Chưa có ảnh chuẩn</p>
-                                )}
+                                {/* Ảnh chuẩn — danh sách nhiều ảnh */}
+                                {(() => {
+                                    const refs = (c.reference_images && c.reference_images.length)
+                                        ? c.reference_images
+                                        : (c.reference_image_url ? [{ name: 'Ảnh chuẩn', url: c.reference_image_url }] : []);
+                                    return refs.length > 0 ? (
+                                        <div>
+                                            <p className="text-[10px] text-emerald-400 font-bold uppercase mb-2">
+                                                ✅ {refs.length} ảnh chuẩn
+                                            </p>
+                                            <div className="grid grid-cols-3 gap-1.5">
+                                                {refs.map((r, i) => (
+                                                    <div key={i} className="relative group">
+                                                        <img src={r.url} alt={r.name}
+                                                            className="w-full h-16 object-cover rounded-lg border border-white/5 bg-slate-950" />
+                                                        <span className="absolute top-0.5 left-0.5 px-1 bg-black/70 text-emerald-300 text-[9px] font-black rounded">#{i + 1}</span>
+                                                        <button
+                                                            onClick={() => handleDeleteRef(c.id, i, r.name)}
+                                                            title={`Xóa ${r.name || ''}`}
+                                                            className="absolute top-0.5 right-0.5 w-4 h-4 bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] font-bold rounded opacity-0 group-hover:opacity-100 transition-opacity">
+                                                            ✕
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <p className="text-xs text-amber-400">⚠️ Chưa có ảnh chuẩn nào</p>
+                                    );
+                                })()}
                                 <div>
-                                    <input type="file" accept="image/*" className="hidden" id={`ref-${c.id}`}
-                                        onChange={e => { if (e.target.files[0]) handleUploadRef(c.id, e.target.files[0]); }} />
+                                    <input type="file" accept="image/*" multiple className="hidden" id={`ref-${c.id}`}
+                                        onChange={e => { if (e.target.files.length) { handleUploadRef(c.id, e.target.files); e.target.value = ''; } }} />
                                     <button onClick={() => document.getElementById(`ref-${c.id}`).click()}
                                         disabled={uploadingId === c.id}
                                         className="w-full py-2 rounded-xl text-xs font-bold bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 hover:bg-indigo-500/20 transition-all">
-                                        {uploadingId === c.id ? '⏳ Đang tải...' : '📷 Upload/Đổi ảnh chuẩn'}
+                                        {uploadingId === c.id ? '⏳ Đang tải...' : '📷 + Thêm ảnh chuẩn (chọn nhiều)'}
                                     </button>
                                 </div>
                             </div>
